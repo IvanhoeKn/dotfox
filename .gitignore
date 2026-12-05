@@ -1,0 +1,15 @@
+# локальные и машинные настройки mise
+*.local.toml
+miserc.local.toml
+
+# секреты
+*.env
+.env*
+*.key
+*.pem
+secrets/
+
+# мусор
+*.swp
+*~
+.DS_Store
