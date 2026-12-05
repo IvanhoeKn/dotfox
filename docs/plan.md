@@ -23,7 +23,7 @@
 
 | Область | Решение | Статус |
 |---|---|---|
-| Ноутбук | ASUS Vivobook, Intel Core 13-го поколения, встроенная графика, **без сканера отпечатков** | — |
+| Ноутбуки | ASUS Vivobook (Intel, встроенная графика) и рабочий ROG Zephyrus M16 (Intel + RTX 4070), оба **без сканера отпечатков** | — |
 | Дистрибутив | **Debian 13 (trixie)**, как на всех серверах | ✅ |
 | Шифрование диска | **Нет**, обычный ext4 | ✅ |
 | Воспроизводимость | **mise bootstrap** (пакеты, apt-источники, dotfiles, tools + `mise.lock`) | ✅ |
@@ -89,7 +89,7 @@ dotfiles/
 # miserc.toml в dotfiles
 [env_sets]
 vivobook    = ["desktop", "intel-gpu", "vivobook"]
-work-laptop = ["desktop", "<gpu>", "work-laptop"]   # заполнить по железу
+work-laptop = ["desktop", "intel-gpu", "nvidia-hybrid", "work-laptop"]
 homeserver  = ["server", "homeserver"]
 ```
 
@@ -97,7 +97,7 @@ homeserver  = ["server", "homeserver"]
 |---|---|
 | base (`config.toml`) | zsh, CLI-инструменты, git, atuin, starship |
 | роль: `desktop` / `server` | niri, Noctalia, Ghostty, браузеры, 1Password, VPN / агенты, herdr, без GUI |
-| железо: `intel-gpu`, `nvidia`… | драйверы, VA-API, прошивки, ядро из backports |
+| железо: `intel-gpu`, `nvidia-hybrid`… | драйверы, VA-API, прошивки, ядро из backports |
 | хост: `vivobook`, `work-laptop`… | мониторы и масштаб, особенности тачпада и клавиатуры, рабочий NetBird и т.п. |
 
 Конфиги приложений тоже делятся на общую часть и хостовый файл:
@@ -108,7 +108,13 @@ homeserver  = ["server", "homeserver"]
 Хостовые файлы лежат в `hosts/<имя>/home/` и раскладываются dotfiles-записью из
 `config.<host>.toml`. ❓ Как `[dotfiles]` в env-файле сливается с базовым, проверить на ВМ.
 
-**Первая машина для обкатки:** рабочий ноутбук с Windows, dual boot, около 200 ГБ под Debian.
+**Машины** (подробности в `docs/hardware/`):
+
+| Машина | Железо | Роль |
+|---|---|---|
+| `work-laptop` | ASUS ROG Zephyrus M16 GU604VI: i9-13900H, 32 ГБ, Iris Xe + **RTX 4070 Laptop**, 16" 2560×1600 240 Гц + внешний 27" 1440p 144 Гц на NVIDIA → [`docs/hardware/work-laptop.md`](hardware/work-laptop.md) | **первая машина для обкатки**, dual boot с Windows 11, ~160–200 ГБ под Debian |
+| `vivobook` | ASUS Vivobook, Intel Core 13-го поколения, только встроенная графика | основной ноутбук, после обкатки |
+| `homeserver` / сервер разработки | Debian-ВМ | агенты, Neovim, сборки |
 
 ---
 
@@ -378,8 +384,9 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 
 ## 8. Открытые вопросы и что проверить на месте
 
-- [ ] Windows на ноутбуке: оставить рядом или стереть.
-- [ ] Wi-Fi-чип Vivobook (`lspci`). Возможно, понадобится ядро из `trixie-backports`.
+- [ ] Windows на Vivobook: оставить рядом или стереть. (На рабочем ноутбуке — dual boot.)
+- [ ] Рабочий ноутбук: свободное место на ESP (100 МБ), сжать C: (сейчас можно 167 ГБ), выбрать режим гибридной графики — см. `docs/hardware/work-laptop.md`.
+- [ ] Wi-Fi-чип Vivobook (`lspci`). Возможно, понадобится ядро из `trixie-backports`. (У рабочего — Intel AX211, без проблем.)
 - [ ] Device code у Keycloak (раздел 6), иначе туннель `LocalForward`.
 - [ ] DNS домашнего NetBird через SOCKS-прокси.
 - [ ] Выбрать маршрутизатор: mihomo + Noctalia или Hiddify (раздел 7), продолжаю искать.
