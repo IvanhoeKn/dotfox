@@ -1,8 +1,8 @@
 # Основной ноутбук: ASUS Vivobook 15 OLED (X1505VA)
 
 > Собрано 2026-12-08 из Windows. Исходный вывод:
-> [`vivobook.windows-hw-info.txt`](vivobook.windows-hw-info.txt) (**неполный**: нет разделов,
-> Secure Boot, BitLocker, Fast Startup, версии Windows).
+> [`vivobook.windows-hw-info.txt`](vivobook.windows-hw-info.txt) (вывод оборвался на разделах:
+> Secure Boot, BitLocker, Fast Startup и версию Windows проверяем на месте перед установкой).
 > Ставим **после обкатки** на рабочем ноутбуке. mise-окружение: `vivobook`.
 
 ## Железо
@@ -20,7 +20,7 @@
 | Камера | HD UVC | `13d3:5463` | ✅ uvcvideo |
 | Сканер отпечатков | **ELAN 04f3:0c90** (match-on-chip) | `04f3:0c90` | ❌ **пока не работает**: в libfprint в списке «известных неподдерживаемых»; драйвер в MR [libfprint!641](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/641) (открыт с 2026-08, не влит, в 1.94.100 нет) |
 | Диск | NVMe Intel 660p (`SSDPEKNW010T8`), 1 ТБ, GPT | — | ✅ |
-| Прошивка | UEFI; ❓ Secure Boot, BitLocker — вывод не дошёл | — | — |
+| Прошивка | UEFI; ❓ Secure Boot, BitLocker — проверить в BIOS / Windows перед установкой | — | — |
 
 ## Wi-Fi и Bluetooth MT7902: главное, что отличает эту машину
 
@@ -55,10 +55,11 @@
 `firmware-intel-graphics`, `intel-media-va-driver`, `vainfo`. Общий слой — `intel-microcode`.
 `firmware-iwlwifi`, `firmware-cirrus`, NVIDIA здесь **не нужны**.
 
-## Состояние Windows (дособрать)
+## Состояние Windows
 
-Нужно прислать остаток вывода скрипта (после `== Partitions`): разделы, Secure Boot, BitLocker,
-Fast Startup, версия Windows. Решение «Windows оставить или стереть» — `docs/plan.md`, раздел 8.
+Скрипт оборвался на разделах. Перед установкой проверить на месте: Secure Boot (в BIOS),
+BitLocker (если включён — сохранить ключ или расшифровать), Fast Startup (`powercfg /h off`).
+Решение «Windows оставить или стереть» — `docs/plan.md`, раздел 8.
 
 ## Проверить после установки
 

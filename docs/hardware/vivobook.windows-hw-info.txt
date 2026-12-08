@@ -1,6 +1,6 @@
 # Собрано 2026-12-08 из Windows скриптом collect-hw-windows (одна строка, PowerShell).
-# Вывод прислан не целиком: всё после "== Partitions" (тома, Secure Boot, BitLocker,
-# Fast Startup, версия Windows) ещё не получено.
+# Вывод оборвался на "== Partitions": тома, Secure Boot, BitLocker, Fast Startup
+# и версию Windows проверяем на месте перед установкой.
 
 == Model
 
@@ -60,4 +60,4 @@ Number FriendlyName        BusType PartitionStyle Size_GB
 DiskNumber PartitionNumber DriveLetter Type     Size_GB
 ---------- --------------- ----------- ----     -------
          0               1
-[дальше вывод не прислан]
+[дальше вывода нет]
