@@ -29,6 +29,10 @@
 | Воспроизводимость | **mise bootstrap** (пакеты, apt-источники, dotfiles, tools + `mise.lock`), запуск через **Makefile** | ✅ |
 | Структура репо | **папка = программа** (`config/conf.d/<прога>/`), **слой = пометка** в имени файла, машина = список слоёв (`env_sets`) | ✅ |
 | Секреты | шаблоны в репо, значения из **1Password** через `op run` при `make secrets` | ✅ |
+| NVIDIA | драйвер из **apt-репо NVIDIA** (595+, open), настройки «niri на NVIDIA» в папке `niri/` | ✅ проверить на железе |
+| Мониторы | **сам niri** (без shikane): `host.kdl` на машину + общий `monitors.kdl`, logind `ExternalPower=lock` | ✅ проверить на железе |
+| Питание | **power-profiles-daemon** + лимит заряда 80 % (слой `asus`), без TLP/auto-cpufreq | ✅ |
+| Прошивки | явным списком по слоям железа и машин | ✅ |
 | Репозиторий dotfiles | **GitHub** | ✅ |
 | Композитор | **niri** | ✅ |
 | Оболочка (бар, лаунчер, уведомления, polkit) | **Noctalia v5** | ✅ |
@@ -95,11 +99,12 @@ dotfiles/
         ├── zsh/        mise.toml  zshrc  env.zsh
         ├── cli/        mise.toml                          # starship, atuin, zoxide, fzf
         ├── git/        mise.toml  config  mise.work.toml  work.inc
-        ├── niri/       mise.desktop.toml  config.kdl
+        ├── niri/       mise.desktop.toml  config.kdl  monitors.kdl
         │               mise.work-laptop.toml  work-laptop.kdl
         │               mise.vivobook.toml     vivobook.kdl
+        │               mise.nvidia.toml       nvidia-gpu.kdl  nvidia-vram-profile.json
         ├── noctalia/  ghostty/  firefox/  1password/  …     # так же
-        ├── nvidia/     mise.nvidia.toml                   # драйвер и прошивки (куда класть niri+NVIDIA — ❓ исследуется)
+        ├── nvidia/     mise.nvidia.toml                   # драйвер NVIDIA (niri под NVIDIA — в niri/mise.nvidia.toml)
         └── netbird/    mise.desktop.toml  mise.work.toml
 ```
 
@@ -116,8 +121,8 @@ auto_env = false        # не грузить config.linux.toml сами (деф
 env_conf_d = true       # дефолт с 2027.8.10
 
 [env_sets]
-work-laptop = ["desktop", "intel-gpu", "nvidia", "work", "work-laptop"]
-vivobook    = ["desktop", "intel-gpu", "work", "vivobook"]
+work-laptop = ["desktop", "asus", "intel-gpu", "nvidia", "work", "work-laptop"]
+vivobook    = ["desktop", "asus", "intel-gpu", "work", "vivobook"]
 # на будущее:
 # vm        = ["desktop", "vm"]
 # server    = ["server"]
@@ -127,7 +132,7 @@ vivobook    = ["desktop", "intel-gpu", "work", "vivobook"]
 |---|---|
 | (без пометки) | нужно любой машине: zsh, git, CLI |
 | `desktop` | графика: niri, Noctalia, Ghostty, браузеры, 1Password, NetBird-клиент |
-| `intel-gpu`, `nvidia` | железо: драйверы, VA-API, прошивки и куски конфигов программ под это железо |
+| `asus`, `intel-gpu`, `nvidia` | железо: драйверы, VA-API, прошивки, лимит заряда и куски конфигов программ под это железо (правило — в разделе 3, «Железо ноутбуков») |
 | `work` | «на этой машине есть рабочее»: рабочий NetBird, AR-токен, kubelogin, рабочий git. Включён **на обоих** ноутбуках, личное стоит везде |
 | `work-laptop`, `vivobook` | конкретная машина: её экран и мониторы, тачпад и т. п. |
 
@@ -281,6 +286,109 @@ fingerprint = "20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115"   # ключ �
 | Hermes Desktop | `install.sh` + `hermes desktop`, подключается к Hermes на сервере (Settings → Gateways) |
 | 1Password | официальный APT (см. раздел 6) |
 | Steam (по желанию) | Flatpak `com.valvesoftware.Steam` (свой свежий Mesa, без i386 в системе); игры через Proton; X11-игры через xwayland-satellite (niri запускает сам), проблемные через `gamescope` (trixie-backports) или `PROTON_ENABLE_WAYLAND=1` на Proton-GE; `mangohud`, `gamemode` из apt |
+
+---
+
+### Железо ноутбуков: NVIDIA, мониторы, питание, прошивки
+
+> Решено 2026-12-08. Исследование с источниками: [`docs/research/hw-power/`](research/hw-power/README.md).
+> На железе ещё не проверялось — чек-лист в разделе 8.
+
+**Куда класть настройки, которые зависят от железа.** Правило: *папка — программа, ради
+которой настройка существует и в чьей документации она описана; пометка — слой, без которого
+настройка не нужна.* Проверка: «уберу NVIDIA — должно уйти? сменю niri — должно уйти?».
+Оба «да» → `niri/mise.nvidia.toml`; только первое → `nvidia/mise.nvidia.toml`. Так же сделано в
+доках mise, у TechDufus (`btop/mise.omarchy.toml`) и в NixOS (модули железа не знают про
+композитор). `mise bootstrap unapply nvidia` снимает файлы слоя из всех папок сразу.
+
+```
+conf.d/nvidia/   mise.nvidia.toml       # apt-репо NVIDIA, драйвер, /etc/modprobe.d, prime-run, проверка lspci
+                 modprobe-nvidia.conf  prime-run
+conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
+                 nvidia-gpu.kdl         #   → ~/.config/niri/gpu.kdl (render-drm-device, если нужен)
+                 nvidia-vram-profile.json  # → /etc/nvidia/…/50-limit-free-buffer-pool…json (GLVidHeapReuseRatio=0)
+```
+
+#### NVIDIA (work-laptop)
+
+- **Драйвер из apt-репо NVIDIA (NV DC), ветка 595+, open-модули**, а не Debian `nvidia-driver`.
+  Debian wiki (2026-12-07): Debian-драйверы «haven't been updated in ages», 550 «no longer
+  maintained and contains several security issues», open-550 не собирается на ядре ≥ 6.12.100,
+  для Turing/Ampere/Ada рекомендован NV DC v595+ open.
+  - репо `https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/`, ключ
+    `0218 2E60 104F CDC2 6EAE 1B85 97A5 D4CB 8793 F200`;
+  - пакеты `nvidia-open` + `nvidia-driver-pinning-620` (держит ветку; консервативнее `-595`) +
+    `linux-headers-amd64`. Прошивка `firmware-nvidia-gsp` приходит зависимостью;
+  - в 595+ KMS включён по умолчанию, `/etc/modprobe.d/nvidia.conf` из пакета уже настроен под сон
+    (`UseKernelSuspendNotifiers`, `PreserveVideoMemoryAllocations`, S0ix), исправлен баг, из-за
+    которого dGPU не засыпала после отключения монитора (595.45.04). Сервисы
+    `nvidia-suspend/resume/hibernate` при этом выключить (вики);
+  - ⚠️ репо NVIDIA подменяет часть системных пакетов (DKMS). Secure Boot на рабочем ноуте
+    выключен, MOK не нужен.
+  - Запасной вариант: Debian 550 (`nvidia-kernel-dkms` + `nvidia-driver` +
+    `nvidia-suspend-common`, `modeset=1`, только ядро 6.12 из trixie).
+- **Запуск одной программы на NVIDIA:** своего `prime-run` в Debian нет → скрипт в
+  `~/.local/bin/prime-run` (`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
+  __VK_LAYER_NV_optimus=NVIDIA_only`) или `switcherooctl launch`.
+- **Главное для батареи — NVIDIA должна спать** (`runtime_status = suspended`). Под niri это не
+  гарантировано (PR niri #4346 не принят) → проверить на железе, смотреть через `runtime_status`,
+  а не `nvidia-smi` (он будит GPU).
+- **Монитор подключать в левый Thunderbolt** (USB-C → DisplayPort): он на Intel, тогда
+  `render-drm-device` не нужен, нет лага гибридной графики, NVIDIA спит, 180 Гц и VRR.
+
+#### Мониторы
+
+Отдельный демон профилей (shikane/kanshi) **не нужен**: niri 26.04 всё делает сам (проверено по
+исходникам). Прежняя рекомендация shikane из `docs/research/monitors/` отменена.
+
+| Ситуация | Как |
+|---|---|
+| Крышка закрыта + монитор | niri гасит eDP и переносит воркспейсы на монитор; открыл — вернул. Работает и при загрузке с закрытой крышкой |
+| Свой экран ноутбука | `niri/<машина>.kdl` → `~/.config/niri/host.kdl`: eDP **в `x=0 y=0`**, масштаб, частота |
+| Знакомые внешние мониторы | общий `niri/monitors.kdl`: блоки по строке «Make Model Serial» из `niri msg outputs`, работают на любом ноуте |
+| Незнакомый монитор | niri сам: режим из EDID, авто-масштаб (1080p/1440p → 1, 27″ 4K → 1.5), встаёт справа |
+| Бар Noctalia | на каждом включённом экране; при закрытой крышке сам остаётся на внешнем |
+
+- Порядок в `config.kdl`: в конце `include optional=true "host.kdl"`, потом
+  `include "monitors.kdl"` — первый подходящий блок `output` побеждает, поэтому хостовый блок
+  перекрывает общий (копировать целиком, по полям не сливаются).
+- eDP в `0,0`: незнакомый монитор встаёт правее и касается eDP, курсор переходит.
+- Страховка: `lid-open` → `niri msg output eDP-1 on`; бинд, чтобы погасить eDP при открытой крышке.
+- ⚠️ **Ловушка со сном:** logind не усыпляет при закрытой крышке, только пока на монитор идёт
+  картинка. Когда niri гасит экраны (простой в Noctalia, выход из сессии), logind решает, что
+  монитора нет, и усыпляет ноутбук (niri [#4267](https://github.com/niri-wm/niri/issues/4267)).
+  Лечение — drop-in `/etc/systemd/logind.conf.d/50-lid.conf`:
+  `HandleLidSwitch=suspend`, `HandleLidSwitchDocked=ignore`,
+  `HandleLidSwitchExternalPower=lock` (от сети закрытая крышка только блокирует).
+- Яркость, ночной режим, idle и блокировка — встроенные в Noctalia (см. `docs/research/monitors/`).
+
+#### Питание
+
+Возни как на Arch нет: ядро само ведёт `intel_pstate` (HWP/EPP). Решения:
+
+- **Один демон — `power-profiles-daemon`** (trixie 0.30), его понимает виджет Noctalia.
+  **Не ставить** TLP, tuned, auto-cpufreq (конфликтуют), `thermald` на ROG, сервис
+  `powertop --auto-tune` (усыпляет USB-мышь и клавиатуру; powertop — только диагностика).
+- **Лимит заряда 80 %** на обоих ASUS — слой `asus`: udev-правило +
+  `/usr/lib/systemd/system-sleep/` хук (рецепт ArchWiki). Тумблер Noctalia на trixie, скорее
+  всего, не заработает: UPower 1.90.9, поддержка ASUS end-only с 1.91.2.
+- **Сон:** по умолчанию (s2idle), замерить расход за ночь; отзывы о `deep` на этой модели
+  противоречивы. Гибернацию пока не делаем.
+- Видео в Firefox декодируется на Intel по умолчанию; нужен `intel-media-va-driver`.
+
+#### Драйверы и прошивки
+
+- Драйверы Wi-Fi, BT, звука, Intel-графики уже в ядре 6.12. Установщик Debian сам ставит
+  прошивки найденного железа, включает `non-free-firmware` и ставит `intel-microcode`.
+- **В репо прошивки перечисляем явно** по слоям железа и машин, чтобы установка не зависела от
+  установщика. `firmware-linux` — это не «все прошивки» (в нём нет iwlwifi, realtek, cirrus,
+  sof-signed). `isenkram-autoinstall-firmware -l` — только как проверка «ничего не забыли».
+- Набросок: общий слой — `intel-microcode`; `intel-gpu` — `firmware-intel-graphics`,
+  `intel-media-va-driver`, `vainfo`; `work-laptop` — `firmware-iwlwifi`, `firmware-cirrus`,
+  `firmware-sof-signed`; `vivobook` — по `lspci -nnk`.
+- ⚠️ **Vivobook:** во многих стоит Wi-Fi **MediaTek MT7902** (`14c3:7902`), он поддерживается с
+  ядра 7.1 → нужны ядро 7.3 и `firmware-mediatek` из trixie-backports. Intel, Realtek RTL8852,
+  MT7921/22/25 работают на штатном 6.12.
 
 ---
 
@@ -484,7 +592,6 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 
 - [ ] Windows на Vivobook: оставить рядом или стереть. (На рабочем ноутбуке — dual boot.)
 - [ ] Рабочий ноутбук: свободное место на ESP (100 МБ), сжать C: (сейчас можно 167 ГБ), выбрать режим гибридной графики — см. `docs/hardware/work-laptop.md`.
-- [ ] Wi-Fi-чип Vivobook (`lspci`). Возможно, понадобится ядро из `trixie-backports`. (У рабочего — Intel AX211, без проблем.)
 - [ ] Device code у Keycloak (раздел 6), иначе туннель `LocalForward`.
 - [ ] DNS домашнего NetBird через SOCKS-прокси.
 - [ ] Выбрать маршрутизатор: mihomo + Noctalia или Hiddify (раздел 7), продолжаю искать.
@@ -495,8 +602,12 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Управление VPN-серверами с поддержкой разных протоколов (раздел 7).
 - [ ] Детали 1Password: Environments, service account для серверных агентов.
 - [ ] mise на ВМ: папка conf.d без `mise.toml`; что пишет `--save-env`; `mise config ls` изнутри репо (раздел 2.3).
-- [ ] Куда класть настройки программ под NVIDIA (niri + драйвер) — исследуется.
-- [ ] Мониторы на нескольких ноутбуках и чужих экранах, питание, прошивки Wi-Fi/BT — исследуется.
+- [ ] Vivobook: `lspci -nnk` (или скрипт сбора железа из Windows) → Wi-Fi-чип; если MT7902 — ядро и `firmware-mediatek` из backports.
+- [ ] Кабель USB-C → DisplayPort, монитор в левый Thunderbolt рабочего ноута.
+- [ ] NVIDIA под niri засыпает (`/sys/bus/pci/devices/0000:01:00.0/power/runtime_status` = `suspended`); работает профиль VRAM; сон/пробуждение.
+- [ ] Мониторы: строки из `niri msg outputs` в `monitors.kdl`; крышка закрыта + экраны погашены по простою → ноутбук не засыпает; X11-приложения при мониторе над/под ноутбуком.
+- [ ] Питание: `powerprofilesctl`, `platform_profile`, лимит 80 % держится после перезагрузки и сна, ватты в простое (ориентир 13–16 Вт), расход за ночь в s2idle.
+- [ ] Прошивки: `isenkram-autoinstall-firmware -l` пусто, `journalctl -k | grep -i firmware` без ошибок; звук — `sof-audio-pci-intel-tgl` или `snd_hda_intel`.
 - [ ] Перед первым push на GitHub: личная git-идентичность в репо и переписать авторов коммитов.
 
 ## 9. Следующие шаги

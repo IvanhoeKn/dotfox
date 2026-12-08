@@ -46,23 +46,24 @@ Get-Volume | Where-Object FileSystem -eq 'FAT32' | Select-Object @{n='Size_MB';e
 
 ## Гибридная графика: главное, что отличает эту машину
 
-- Встроенный экран висит на Intel, внешний монитор — на NVIDIA. По умолчанию niri рисует на Intel
-  и копирует кадры на NVIDIA, поэтому **внешний монитор может лагать** (niri FAQ, issue niri#3674).
-- Варианты (решить на месте):
-  1. **Рендер на NVIDIA**, когда подключён внешний монитор:
-     `debug { render-drm-device "/dev/dri/renderD129"; wait-for-frame-completion-before-queueing; }`.
-     Плавно, но больше расход батареи. Можно держать два хостовых include-файла:
-     «док» и «мобильный».
-  2. **MUX-переключатель** (режим «только dGPU» в Armoury Crate / UEFI): niri целиком на NVIDIA,
-     на батарее хуже. ❓ Проверить, есть ли MUX в GU604VI.
-  3. На ходу, без монитора: всё на Intel, NVIDIA спит.
-- Драйвер: в Debian 13 `nvidia-driver` **550.163** (non-free), такой же в backports. Ada
-  поддерживается. Нужен KMS: `nvidia-drm.modeset=1`.
+- Порты: **левый Thunderbolt 4 → Intel**, HDMI и правый USB-C → NVIDIA. Встроенный экран на Intel.
+- **Решение: внешний монитор подключать в левый TB4** (кабель USB-C → DisplayPort). Тогда он на
+  Intel: нет лага от копирования кадров между GPU (niri FAQ, niri#3674), `render-drm-device` не нужен,
+  NVIDIA может спать, 180 Гц и VRR.
+- Если монитор всё же на NVIDIA-порту: `debug { render-drm-device "/dev/dri/renderD129"; }` —
+  глобально и только при старте niri (выбор на сессию). MUX («только dGPU») — ❓ проверить, есть ли.
+- **Драйвер: из apt-репо NVIDIA (NV DC), ветка 595+, open-модули** (`nvidia-open` +
+  `nvidia-driver-pinning-620`), а не Debian `nvidia-driver` 550: Debian wiki считает его
+  неподдерживаемым и с дырами, open-550 не собирается на ядре ≥ 6.12.100. В 595+ KMS включён сам,
+  настройки сна приходят в `/etc/modprobe.d/nvidia.conf` пакета. Подробно:
+  [`docs/research/hw-power/nvidia.md`](../research/hw-power/nvidia.md), решение — `docs/plan.md`, раздел 3.
 - Обязательная правка для niri на NVIDIA (иначе niri съедает ~1–2,5 ГБ VRAM): профиль
   `/etc/nvidia/nvidia-application-profiles-rc.d/50-limit-free-buffer-pool-in-wayland-compositors.json`
   с `GLVidHeapReuseRatio = 0` для процесса `niri` (рецепт в docs niri → Nvidia).
-- Слой mise `nvidia-hybrid`: драйвер, параметр ядра, профиль VRAM, вспомогательные утилиты
-  (`nvtop`).
+- Раскладка в репо: драйвер, репо, modprobe, `prime-run` — `conf.d/nvidia/mise.nvidia.toml`;
+  профиль VRAM и `gpu.kdl` — `conf.d/niri/mise.nvidia.toml`. Утилиты: `nvtop`.
+- Подсветка встроенного экрана: ядро, скорее всего, само выберет `nvidia_wmi_ec_backlight`;
+  `acpi_backlight=nvidia_wmi_ec` — только если яркость не меняется.
 
 ## ASUS-специфика (по желанию)
 
@@ -70,22 +71,25 @@ Get-Volume | Where-Object FileSystem -eq 'FAT32' | Select-Object @{n='Size_MB';e
   GPU, MUX. **На Debian официально не поддерживаются**, только сборка из исходников (Rust).
 - Без них через ядро (`asus-wmi`) уже работают: лимит заряда
   (`/sys/class/power_supply/BAT0/charge_control_end_threshold`), профили питания через
-  `power-profiles-daemon`, яркость подсветки клавиатуры.
+  `power-profiles-daemon`. Лимит заряда 80 % — слой `asus` (udev + sleep-хук), см. `docs/plan.md`, яркость подсветки клавиатуры.
 - Решение: сначала живём без asusctl; если понадобятся вентиляторы, RGB или MUX из Linux,
   соберём хуком mise с фиксированной версией.
 
 ## Прошивки и пакеты для слоя `work-laptop`
 
 Из `non-free-firmware` (установщик Debian 13 ставит найденные прошивки сам, но фиксируем в конфиге):
-`firmware-iwlwifi`, `firmware-cirrus`, `firmware-intel-sound`, `firmware-misc-nonfree`
-(для NVIDIA GSP). Ядро — стандартное 6.12 из trixie. Backports (сейчас 7.3) — только если
-что-то не заработает.
+`firmware-iwlwifi` (Wi-Fi и BT), `firmware-cirrus` (усилители вуферов), `firmware-sof-signed`
+(звук Raptor Lake через SOF; `firmware-intel-sound` — старые SST, ставить можно, скорее не нужен),
+`firmware-intel-graphics` (слой `intel-gpu`). Прошивка NVIDIA `firmware-nvidia-gsp` приходит
+зависимостью драйвера; `firmware-misc-nonfree` для NVIDIA **не нужен** (там прошивки nouveau).
+Ядро — стандартное 6.12 из trixie. Backports (сейчас 7.3) — только если что-то не заработает.
 
 ## Проверить после установки
 
 - [ ] Звук: играют ли вуферы (`dmesg | grep cs35l41`, без ошибок про прошивку).
-- [ ] Внешний монитор 144 Гц через NVIDIA без лагов (вариант 1 или 2).
+- [ ] Внешний монитор через левый TB4: 180 Гц, VRR, без лагов; NVIDIA при этом `runtime_status = suspended`.
 - [ ] Имена выходов: `niri msg outputs` (ожидается `eDP-1` и HDMI/DP на NVIDIA).
-- [ ] Сон и пробуждение с NVIDIA (`nvidia-suspend` / `NVreg_PreserveVideoMemoryAllocations`).
+- [ ] Сон и пробуждение с NVIDIA (595+: `UseKernelSuspendNotifiers`, сервисы `nvidia-suspend/resume` выключены).
+- [ ] Звук: `lspci -nnk | grep -A3 -i audio` → `sof-audio-pci-intel-tgl` или `snd_hda_intel`.
 - [ ] Wi-Fi 6E и Bluetooth.
 - [ ] Сбор `lspci -nnk`, `lsusb`, `inxi -Fxz` → дописать сюда.
