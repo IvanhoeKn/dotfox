@@ -23,7 +23,7 @@
 
 | Область | Решение | Статус |
 |---|---|---|
-| Ноутбуки | ASUS Vivobook (Intel, встроенная графика) и рабочий ROG Zephyrus M16 (Intel + RTX 4070), оба **без сканера отпечатков** | — |
+| Ноутбуки | ASUS Vivobook 15 OLED X1505VA (Intel, встроенная графика, Wi-Fi MT7902 → ядро из backports) и рабочий ROG Zephyrus M16 (Intel + RTX 4070). Отпечатки: на рабочем сканера нет, на Vivobook ELAN `04f3:0c90` пока не поддерживается libfprint | — |
 | Дистрибутив | **Debian 13 (trixie)**, как на всех серверах | ✅ |
 | Шифрование диска | **Нет**, обычный ext4 | ✅ |
 | Воспроизводимость | **mise bootstrap** (пакеты, apt-источники, dotfiles, tools + `mise.lock`), запуск через **Makefile** | ✅ |
@@ -216,7 +216,7 @@ make secrets
 | Машина | Железо | Роль |
 |---|---|---|
 | `work-laptop` | ASUS ROG Zephyrus M16 GU604VI: i9-13900H, 32 ГБ, Iris Xe + **RTX 4070 Laptop**, 16" 2560×1600 240 Гц + внешний 27" 1440p 144 Гц на NVIDIA → [`docs/hardware/work-laptop.md`](hardware/work-laptop.md) | **первая машина для обкатки**, dual boot с Windows 11, ~160–200 ГБ под Debian |
-| `vivobook` | ASUS Vivobook, Intel Core 13-го поколения, только встроенная графика | основной ноутбук, после обкатки; работа тоже |
+| `vivobook` | ASUS Vivobook 15 OLED X1505VA: i5-13500H, 16 ГБ, Iris Xe, 15,6" OLED, **Wi-Fi/BT MediaTek MT7902** → [`docs/hardware/vivobook.md`](hardware/vivobook.md) | основной ноутбук, после обкатки; работа тоже |
 | `vm` (позже) | ВМ для обкатки | тот же десктоп без железа |
 
 ---
@@ -386,9 +386,10 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 - Набросок: общий слой — `intel-microcode`; `intel-gpu` — `firmware-intel-graphics`,
   `intel-media-va-driver`, `vainfo`; `work-laptop` — `firmware-iwlwifi`, `firmware-cirrus`,
   `firmware-sof-signed`; `vivobook` — по `lspci -nnk`.
-- ⚠️ **Vivobook:** во многих стоит Wi-Fi **MediaTek MT7902** (`14c3:7902`), он поддерживается с
-  ядра 7.1 → нужны ядро 7.3 и `firmware-mediatek` из trixie-backports. Intel, Realtek RTL8852,
-  MT7921/22/25 работают на штатном 6.12.
+- ⚠️ **Vivobook: подтверждён Wi-Fi MediaTek MT7902** (`14c3:7902`, BT `13d3:3579`). Поддержка
+  Wi-Fi и BT — с ядра 7.1, прошивок MT7902 в trixie нет → слой `vivobook` берёт из
+  trixie-backports ядро (сейчас 7.3.4) и `firmware-mediatek` (20260916). Ставить по кабелю/USB-модему:
+  установщик Wi-Fi не увидит. Подробно — `docs/hardware/vivobook.md`.
 
 ---
 
@@ -463,7 +464,8 @@ Flatpak или Snap. Quick Access вешаем на бинд niri (`1password --
   **1Password Environments**: у каждого своё подтверждение.
 - «1Password for Agents» (октябрь 2026) пока работает только с партнёрскими агентами
   (ChatGPT Work, Grok Bot, Muse; Claude Duet скоро), **не с Claude Code и Hermes**.
-- Сканера отпечатков нет, поэтому подтверждаем системным паролем. Позже можно добавить FIDO2-ключ
+- Сканера отпечатков нет (на Vivobook есть ELAN `04f3:0c90`, но libfprint его пока не
+  поддерживает, MR !641 не влит), поэтому подтверждаем системным паролем. Позже можно добавить FIDO2-ключ
   (YubiKey) через `pam_u2f` для polkit, проверить на месте.
 - ⚠️ **Политика компании:** хранить корпоративный TOTP в личном менеджере, а тем более давать к нему
   доступ агентам, может быть запрещено.
@@ -602,7 +604,8 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Управление VPN-серверами с поддержкой разных протоколов (раздел 7).
 - [ ] Детали 1Password: Environments, service account для серверных агентов.
 - [ ] mise на ВМ: папка conf.d без `mise.toml`; что пишет `--save-env`; `mise config ls` изнутри репо (раздел 2.3).
-- [ ] Vivobook: `lspci -nnk` (или скрипт сбора железа из Windows) → Wi-Fi-чип; если MT7902 — ядро и `firmware-mediatek` из backports.
+- [x] Vivobook: железо собрано (`docs/hardware/vivobook.md`) — Wi-Fi MT7902 → ядро и `firmware-mediatek` из backports.
+- [ ] Vivobook: дослать остаток вывода скрипта (разделы, Secure Boot, BitLocker, Fast Startup); проверить разрешение экрана (1080p или 2.8K); USB-Ethernet или USB-модем для установки.
 - [ ] Кабель USB-C → DisplayPort, монитор в левый Thunderbolt рабочего ноута.
 - [ ] NVIDIA под niri засыпает (`/sys/bus/pci/devices/0000:01:00.0/power/runtime_status` = `suspended`); работает профиль VRAM; сон/пробуждение.
 - [ ] Мониторы: строки из `niri msg outputs` в `monitors.kdl`; крышка закрыта + экраны погашены по простою → ноутбук не засыпает; X11-приложения при мониторе над/под ноутбуком.

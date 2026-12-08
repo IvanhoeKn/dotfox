@@ -1,0 +1,63 @@
+# Собрано 2026-12-08 из Windows скриптом collect-hw-windows (одна строка, PowerShell).
+# Вывод прислан не целиком: всё после "== Partitions" (тома, Secure Boot, BitLocker,
+# Fast Startup, версия Windows) ещё не получено.
+
+== Model
+
+Manufacturer : ASUSTeK COMPUTER INC.
+Model        : Vivobook_ASUSLaptop X1505VA_X1505VA
+SystemFamily : Vivobook
+RAM_GB       : 15,6
+
+== BIOS
+
+Manufacturer      : American Megatrends International, LLC.
+SMBIOSBIOSVersion : X1505VA.305
+ReleaseDate       : 11.02.2025 3:00:00
+
+== CPU
+
+Name                      : 13th Gen Intel(R) Core(TM) i5-13500H
+NumberOfCores             : 12
+NumberOfLogicalProcessors : 16
+
+== GPU
+
+Name                        : Intel(R) Iris(R) Xe Graphics
+DriverVersion               : 32.0.101.7076
+PNPDeviceID                 : PCI\VEN_8086&DEV_A7A0&SUBSYS_18031043&REV_04\3&11583659&0&10
+CurrentHorizontalResolution : 1920
+CurrentVerticalResolution   : 1080
+CurrentRefreshRate          : 60
+
+== Monitors (cm)
+
+InstanceName                             MaxHorizontalImageSize MaxVerticalImageSize
+------------                             ---------------------- --------------------
+DISPLAY\SDC4180\4&8b29219&0&UID8388688_0                     34                   19
+
+== Devices
+
+Class     FriendlyName                                       HwId
+-----     ------------                                       ----
+Biometric ELAN WBF Fingerprint Sensor                        USB\VID_04F3&PID_0C90&REV_0108
+Bluetooth MediaTek Bluetooth Adapter                         USB\VID_13D3&PID_3579&REV_0100&MI_00
+Camera    USB2.0 HD UVC WebCam                               USB\VID_13D3&PID_5463&REV_2255&MI_00
+Display   Intel(R) Iris(R) Xe Graphics                       PCI\VEN_8086&DEV_A7A0&SUBSYS_18031043&REV_04
+MEDIA     Realtek(R) Audio                                   INTELAUDIO\FUNC_01&VEN_10EC&DEV_0256&SUBSYS_10431803&REV_1000
+MEDIA     Технология Intel® Smart Sound для аудио Bluetooth® INTELAUDIO\CTLR_DEV_51CA&LINKTYPE_03&DEVTYPE_00&VEN_8086&DEV_AE30&SUBSYS_18031043&REV_0001
+MEDIA     Технология Intel® Smart Sound для аудио USB        INTELAUDIO\CTLR_DEV_51CA&LINKTYPE_06&DEVTYPE_06&VEN_8086&DEV_AE50&SUBSYS_18031043&REV_0001
+Net       MediaTek Wi-Fi 6E MT7902 Wireless LAN Card         PCI\VEN_14C3&DEV_7902&SUBSYS_55201A3B&REV_00
+
+== Disks
+
+Number FriendlyName        BusType PartitionStyle Size_GB
+------ ------------        ------- -------------- -------
+     0 INTEL SSDPEKNW010T8 NVMe    GPT                954
+
+== Partitions
+
+DiskNumber PartitionNumber DriveLetter Type     Size_GB
+---------- --------------- ----------- ----     -------
+         0               1
+[дальше вывод не прислан]
