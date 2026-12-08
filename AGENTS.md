@@ -10,6 +10,7 @@ zsh) и серверы, разворачиваются через `mise bootstra
 | Решения и план | `docs/plan.md` |
 | Железо машин (не выяснять заново) | `docs/hardware/<машина>.md` |
 | Промпты для отдельных исследований | `docs/prompts/` |
+| Результаты исследований (отчёты, скриншоты) | `docs/research/<тема>/` (начинать с `README.md`) |
 | Выжимка видео Мокевнина про Vim и агентов | `~/yt-notes/orgprog-vim/vim-vyzhimka.md` |
 | Скриншоты и видео оболочек (Noctalia, DMS, Quickshell…) | `~/yt-notes/shells/` |
 | Dotfiles Мокевнина (референс) | github.com/mokevnin/dotfiles |
