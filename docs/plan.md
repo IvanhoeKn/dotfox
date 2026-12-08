@@ -26,7 +26,9 @@
 | Ноутбуки | ASUS Vivobook (Intel, встроенная графика) и рабочий ROG Zephyrus M16 (Intel + RTX 4070), оба **без сканера отпечатков** | — |
 | Дистрибутив | **Debian 13 (trixie)**, как на всех серверах | ✅ |
 | Шифрование диска | **Нет**, обычный ext4 | ✅ |
-| Воспроизводимость | **mise bootstrap** (пакеты, apt-источники, dotfiles, tools + `mise.lock`) | ✅ |
+| Воспроизводимость | **mise bootstrap** (пакеты, apt-источники, dotfiles, tools + `mise.lock`), запуск через **Makefile** | ✅ |
+| Структура репо | **папка = программа** (`config/conf.d/<прога>/`), **слой = пометка** в имени файла, машина = список слоёв (`env_sets`) | ✅ |
+| Секреты | шаблоны в репо, значения из **1Password** через `op run` при `make secrets` | ✅ |
 | Репозиторий dotfiles | **GitHub** | ✅ |
 | Композитор | **niri** | ✅ |
 | Оболочка (бар, лаунчер, уведомления, polkit) | **Noctalia v5** | ✅ |
@@ -53,68 +55,164 @@
 
 ## 2. Воспроизводимость: mise bootstrap
 
-**Цикл работы:** ставим Debian, затем mise, клонируем dotfiles и запускаем `mise bootstrap`.
-Чтобы добавить софт, правим конфиг и прогоняем снова: доставится только недостающее.
+> Структура решена 2026-12-08. Исследование с источниками: `~/yt-notes/mise-structure/raw/`
+> (`mise-docs.md` — документация mise, `known-users.md` — как делают другие,
+> `mise-community.md` — зрелость фичи и позиция автора mise).
 
-**Структура репозитория** (по образцу `github.com/mokevnin/dotfiles`):
+**Цикл работы:** ставим Debian, затем `make install MACHINE=<имя>`, потом `make secrets`.
+Чтобы добавить софт, правим конфиг и прогоняем `mise bootstrap` снова: доставится только
+недостающее.
+
+**Принципы, по которым устроен репо** (так задумано в mise, см. доки
+[Machine modules](https://mise.en.dev/bootstrap/modules.html) и
+[conf.d folders](https://mise.en.dev/configuration.html#conf-d-folders)):
+
+1. **Папка = программа.** Всё про программу лежит в одной папке `config/conf.d/<программа>/`:
+   откуда ставить (apt-репо, пакет), её конфиги и отличия по машинам.
+2. **Слой = пометка в имени файла.** `mise.toml` грузится на любой машине, `mise.desktop.toml`
+   только на десктопах, `mise.<слой>.toml` только там, где этот слой включён.
+3. **Машина = список слоёв** в `config/miserc.toml` (`[env_sets]`), от общего к частному, имя
+   машины последним (при совпадении ключей побеждает слой правее).
+4. **Машина знает, кто она, из одной строки** в `~/.config/mise/miserc.local.toml`
+   (`env = ["work-laptop"]`, не в git). Пишется один раз при `make install`. Автоопределения по
+   hostname в mise нет, и так никто не делает.
+5. **Всё графическое — в файлах `.desktop`**, без пометки — только то, что годится любой машине
+   (zsh, git, CLI). Это задел под ВМ и серверы, сейчас под них ничего не пишем.
+
+### Дерево
 
 ```
 dotfiles/
-├── mise.toml / config.laptop.toml / config.server.toml   # окружения: ноутбук и сервер
-├── mise.lock                                              # точные версии, коммитим
-└── home/                                                  # зеркало $HOME, раскладывается симлинками
-    └── .config/{niri,noctalia,ghostty,nvim,mise,starship.toml,...}
+├── Makefile                  # install / secrets / update / check
+├── README.md
+├── docs/
+└── config/                   # ← ~/.config/mise — симлинк сюда (mise bootstrap --config-dir config)
+    ├── miserc.toml           # список машин: из каких слоёв каждая состоит (без ключа env!)
+    ├── config.toml           # настройки mise (min_version, auto_env=false) + мелочь для любой машины
+    ├── mise.lock             # точные версии CLI-утилит (mise lock --global), коммитим
+    ├── secrets.refs          # ссылки op://… для make secrets (не сами секреты)
+    └── conf.d/
+        ├── zsh/        mise.toml  zshrc  env.zsh
+        ├── cli/        mise.toml                          # starship, atuin, zoxide, fzf
+        ├── git/        mise.toml  config  mise.work.toml  work.inc
+        ├── niri/       mise.desktop.toml  config.kdl
+        │               mise.work-laptop.toml  work-laptop.kdl
+        │               mise.vivobook.toml     vivobook.kdl
+        ├── noctalia/  ghostty/  firefox/  1password/  …     # так же
+        ├── nvidia/     mise.nvidia.toml                   # драйвер и прошивки (куда класть niri+NVIDIA — ❓ исследуется)
+        └── netbird/    mise.desktop.toml  mise.work.toml
 ```
 
-**Принципы:**
-- Порядок `bootstrap`: accounts → plugins → files → packages → services → repos → dotfiles →
-  активация шелла → tools → задача `bootstrap`. Есть `--dry-run`, повторный запуск безопасен.
-- **Версии:** в конфиге пишем `"latest"` или диапазон, точные версии лежат в `mise.lock`.
-  - `mise outdated` — что устарело;
-  - `mise upgrade` — обновить в пределах диапазона;
-  - `mise upgrade --bump` — перейти через диапазон, конфиг перепишется;
-  - `mise bootstrap --upgrade` — обновить заодно системные пакеты.
-- **Dotfiles:** `[dotfiles] "~" = { source = "home", mode = "symlink-each" }`.
-- **Сервер:** `mise bootstrap remote --host <ssh-alias>`, окружение выбирается через `mise_env`.
-- ⚠️ **Удаление из конфига не удаляет apt-пакет и источник.** Их нужно убирать руками:
-  `apt remove` и файл `/etc/apt/sources.list.d/mise-<name>.sources`.
-- Секреты в репозиторий не коммитим: только 1Password (`op://…`) или age-шифрование.
+Папка называется `config/`, а не `mise/`: `mise/config.toml` mise считает ещё и проектным
+конфигом, и один файл, видимый по двум путям, ломает симлинки (открытый баг
+[#16614](https://github.com/jdx/mise/issues/16614)). По той же причине bootstrap всегда
+запускаем из `$HOME` (это делает Makefile).
 
-### Машины и слои конфигурации
-
-Конфиг собирается слоями. Каждая машина выбирает свой набор через `env_sets` mise
-(`~/.config/mise/miserc.local.toml`: `env = ["work-laptop"]`):
+### Машины и слои
 
 ```toml
-# miserc.toml в dotfiles
+# config/miserc.toml
+auto_env = false        # не грузить config.linux.toml сами (дефолт сменится в 2027.6.0)
+env_conf_d = true       # дефолт с 2027.8.10
+
 [env_sets]
-vivobook    = ["desktop", "intel-gpu", "vivobook"]
-work-laptop = ["desktop", "intel-gpu", "nvidia-hybrid", "work-laptop"]
-homeserver  = ["server", "homeserver"]
+work-laptop = ["desktop", "intel-gpu", "nvidia", "work", "work-laptop"]
+vivobook    = ["desktop", "intel-gpu", "work", "vivobook"]
+# на будущее:
+# vm        = ["desktop", "vm"]
+# server    = ["server"]
 ```
 
-| Слой | Что внутри |
+| Слой | Смысл |
 |---|---|
-| base (`config.toml`) | zsh, CLI-инструменты, git, atuin, starship |
-| роль: `desktop` / `server` | niri, Noctalia, Ghostty, браузеры, 1Password, VPN / агенты, herdr, без GUI |
-| железо: `intel-gpu`, `nvidia-hybrid`… | драйверы, VA-API, прошивки, ядро из backports |
-| хост: `vivobook`, `work-laptop`… | мониторы и масштаб, особенности тачпада и клавиатуры, рабочий NetBird и т.п. |
+| (без пометки) | нужно любой машине: zsh, git, CLI |
+| `desktop` | графика: niri, Noctalia, Ghostty, браузеры, 1Password, NetBird-клиент |
+| `intel-gpu`, `nvidia` | железо: драйверы, VA-API, прошивки и куски конфигов программ под это железо |
+| `work` | «на этой машине есть рабочее»: рабочий NetBird, AR-токен, kubelogin, рабочий git. Включён **на обоих** ноутбуках, личное стоит везде |
+| `work-laptop`, `vivobook` | конкретная машина: её экран и мониторы, тачпад и т. п. |
 
-Конфиги приложений тоже делятся на общую часть и хостовый файл:
-- niri: `include optional=true "~/.config/niri/host.kdl"` (include с 25.11, `optional` с 26.04);
-- Ghostty: `config-file = ?host`;
-- zsh: `source ~/.zshrc.host`, если файл есть.
+Работа и личное на одной машине разделяются самими программами: git —
+`includeIf "gitdir:~/work/"` (рабочая почта только в репо под `~/work/`), браузер — профили,
+1Password — два аккаунта.
 
-Хостовые файлы лежат в `hosts/<имя>/home/` и раскладываются dotfiles-записью из
-`config.<host>.toml`. ❓ Как `[dotfiles]` в env-файле сливается с базовым, проверить на ВМ.
+**Как отличия доходят до программы** (пример niri): общий `config.kdl` содержит
+`include optional=true "~/.config/niri/host.kdl"`, а `niri/mise.work-laptop.toml` кладёт
+`work-laptop.kdl` в `~/.config/niri/host.kdl`. Ghostty: `config-file = ?host`, zsh:
+`source ~/.zshrc.host`, если есть.
+
+Как сливаются записи из разных слоёв (закрывает прежний ❓): `[dotfiles]` про **разные** файлы
+складываются, про **тот же** файл — более частный слой заменяет запись целиком; хуки
+`[bootstrap.hooks]` складываются; `[bootstrap.files]`, сервисы, пакеты с одинаковым ключом
+заменяются целиком ([reference](https://mise.en.dev/dotfiles/reference.html#how-entries-combine)).
+
+**Предохранитель:** слои железа (`nvidia`) в начале запуска проверяют, что железо есть
+(`lspci`). Ошибся в имени машины — установка падает до любых изменений (идея из `eggplants/mb`).
+
+### 2.1 Установка: Makefile
+
+В свежем Debian нет `make`, `git`, `curl` (приоритет `optional`), поэтому первая строка ручная.
+В установщике Debian **оставить пароль root пустым**: тогда поставится `sudo`, и пользователь
+попадёт в группу sudo.
+
+```sh
+sudo apt install -y make git
+git clone https://github.com/<я>/dotfiles ~/work/dotfiles && cd ~/work/dotfiles
+make install MACHINE=work-laptop
+# войти в 1Password, включить интеграцию с CLI
+make secrets
+```
+
+| Цель | Что делает |
+|---|---|
+| `make install MACHINE=…` | curl/gpg → mise фиксированной версии (`mise.run` + `MISE_VERSION`) → бэкап мешающих дефолтных файлов → `mise bootstrap --from … --config-dir config -E <машина> --save-env` |
+| `make secrets` | `op run --env-file=config/secrets.refs -- mise bootstrap` со слоем секретов |
+| `make update` | `git pull` + `mise bootstrap` |
+| `make check` | `mise bootstrap --dry-run` |
+
+### 2.2 Секреты
+
+Публичный репо хранит **шаблоны с дырками**, значения лежат в 1Password и подставляются при
+`make secrets`: шаблон `{{ secret(name="ar_token") }}` → `[bootstrap.secrets]` берёт значение
+из переменной окружения → её заполняет `op run` по ссылке `op://…` из `config/secrets.refs`.
+Нет 1Password — mise останавливается до записи файлов.
+
+| Что | Где хранится | Куда попадает |
+|---|---|---|
+| AR-токен для Gradle | поле в 1Password | `~/.gradle/gradle.properties` (0600). ⚠️ открытым текстом на диске без шифрования; позже попробовать 1Password Environments (FIFO `.env`, на диске нет) |
+| Конфиг AmneziaWG | Secure Note в 1Password | файл конфига (0600) |
+| Адрес NetBird и прочее приватное | поле в 1Password | конфиг / systemd-сервис |
+| Обычные энвы | в репо (`conf.d/zsh/env.zsh`) | симлинк |
+
+Вход в NetBird (SSO), первый вход в 1Password и Telegram остаются ручными, один раз на машину.
+
+### 2.3 Общие правила mise
+
+- Порядок `bootstrap`: accounts → plugins → files → packages → services → repos → dotfiles →
+  активация шелла → tools → задача `bootstrap`. Есть `--dry-run`, повторный запуск безопасен.
+- **Версии:** в конфиге `"latest"` или диапазон, точные версии в `mise.lock`. Все `[tools]`
+  держим в файлах без пометки, чтобы lock был один.
+  - `mise outdated`, `mise upgrade`, `mise upgrade --bump`, `mise bootstrap --upgrade`.
+- **Зрелость:** `mise bootstrap` с июня 2026, `env_sets` и папки-модули с сентября–ноября.
+  API стабилен, баги закрывают за часы. `min_version = { hard = "2026.11.15", soft = … }`,
+  mise на всех машинах обновляем вместе.
+- **Убрать слой с машины:** убрать из набора → `mise bootstrap unapply <слой>` (снимает файлы,
+  симлинки, user-сервисы этого слоя во всех папках). Файлы слоя до этого не удалять.
+- ⚠️ **apt-пакеты и apt-источники mise не удаляет никогда.** Руками: `apt remove` и
+  `/etc/apt/sources.list.d/mise-<name>.sources`.
+- При первом запуске дефолтные `~/.zshrc` и т. п. мешают симлинкам → бэкап в Makefile или
+  `--force-dotfiles`.
+- ❓ Проверить на ВМ: грузится ли папка без `mise.toml` (только `mise.nvidia.toml`); что пишет
+  `--save-env` (имя набора или список); `mise config ls` изнутри репо.
+- Серверы — отдельный проект, позже. Если пойдут через этот же репо: набор `server`, либо
+  `mise bootstrap remote` (inventory с развёрнутым `mise_env`).
 
 **Машины** (подробности в `docs/hardware/`):
 
 | Машина | Железо | Роль |
 |---|---|---|
 | `work-laptop` | ASUS ROG Zephyrus M16 GU604VI: i9-13900H, 32 ГБ, Iris Xe + **RTX 4070 Laptop**, 16" 2560×1600 240 Гц + внешний 27" 1440p 144 Гц на NVIDIA → [`docs/hardware/work-laptop.md`](hardware/work-laptop.md) | **первая машина для обкатки**, dual boot с Windows 11, ~160–200 ГБ под Debian |
-| `vivobook` | ASUS Vivobook, Intel Core 13-го поколения, только встроенная графика | основной ноутбук, после обкатки |
-| `homeserver` / сервер разработки | Debian-ВМ | агенты, Neovim, сборки |
+| `vivobook` | ASUS Vivobook, Intel Core 13-го поколения, только встроенная графика | основной ноутбук, после обкатки; работа тоже |
+| `vm` (позже) | ВМ для обкатки | тот же десктоп без железа |
 
 ---
 
@@ -396,12 +494,16 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Политика компании: TOTP в 1Password, рабочий код на внешнем сервере.
 - [ ] Управление VPN-серверами с поддержкой разных протоколов (раздел 7).
 - [ ] Детали 1Password: Environments, service account для серверных агентов.
+- [ ] mise на ВМ: папка conf.d без `mise.toml`; что пишет `--save-env`; `mise config ls` изнутри репо (раздел 2.3).
+- [ ] Куда класть настройки программ под NVIDIA (niri + драйвер) — исследуется.
+- [ ] Мониторы на нескольких ноутбуках и чужих экранах, питание, прошивки Wi-Fi/BT — исследуется.
+- [ ] Перед первым push на GitHub: личная git-идентичность в репо и переписать авторов коммитов.
 
 ## 9. Следующие шаги
 
-1. Создать репозиторий `dotfiles` на GitHub: скелет `mise.toml` (apt-источники и пакеты,
-   окружения laptop/server), `home/` с конфигами niri, Noctalia, Ghostty, zsh, starship.
-2. Прогнать `mise bootstrap` на Debian-ВМ и исправить ошибки.
+1. Скелет по разделу 2: `Makefile`, `config/` (`miserc.toml`, `config.toml`), первые папки
+   `conf.d/` (zsh, cli, git, niri, noctalia, ghostty), набор `vm` для обкатки.
+2. Прогнать `make install MACHINE=vm` на Debian-ВМ, закрыть ❓ из раздела 2.3, исправить ошибки.
 3. Добавить сеть: NetBird (два экземпляра), выбранный маршрутизатор + конфиг, AmneziaVPN.
 4. Установить на ноутбук.
 5. Серверная часть: LazyVim, Java, агенты, herdr/tmux, atuin sync.
