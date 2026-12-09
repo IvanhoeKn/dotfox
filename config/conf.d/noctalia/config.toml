@@ -8,9 +8,13 @@ source = "wallpaper"          # Material You от обоев
 wallpaper_scheme = "m3-tonal-spot"
 
 [theme.templates]
-# Шаблоны для других программ пока выключены: часть из них дописывает include в конфиг
-# программы, а у нас эти конфиги — симлинки в репо. Включать по одному, проверив, куда пишет.
-enable_builtin_templates = false
+# Цвета темы для других программ. Только те, что не пишут в наши файлы-симлинки:
+# ghostty — пишет ~/.config/ghostty/themes/noctalia, а строку `theme = noctalia` в конфиге
+#   добавляет, только если её нет (у нас она уже есть);
+# gtk3/gtk4 — пишут ~/.config/gtk-*/ (не наши файлы).
+# niri НЕ включаем: его apply.sh правит конфиг niri, а он у нас в репо.
+enable_builtin_templates = true
+builtin_ids = ["ghostty", "gtk3", "gtk4"]
 
 [bar.default]
 position = "top"

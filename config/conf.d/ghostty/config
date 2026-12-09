@@ -4,5 +4,7 @@ font-size = 12
 window-decoration = false
 window-padding-x = 8
 window-padding-y = 6
-# отличия машины — host (цвета из темы Noctalia — позже, когда проверим её шаблон)
+# цвета — тема Noctalia (её шаблон пишет ~/.config/ghostty/themes/noctalia от обоев)
+theme = noctalia
+# отличия машины
 config-file = ?host

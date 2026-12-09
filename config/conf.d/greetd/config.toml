@@ -1,0 +1,9 @@
+# /etc/greetd/config.toml — из dotfiles (config/conf.d/greetd/config.toml).
+# Первый шаг: текстовый вход tuigreet. Потом его заменит Noctalia Greeter (пакет переключает greetd
+# своим drop-in и своим конфигом /etc/greetd/noctalia-greeter.toml); tuigreet остаётся запасным.
+[terminal]
+vt = 7
+
+[default_session]
+command = "tuigreet --time --remember --asterisks --cmd niri-session"
+user = "_greetd"

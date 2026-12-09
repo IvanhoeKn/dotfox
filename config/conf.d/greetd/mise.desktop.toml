@@ -1,0 +1,15 @@
+# Вход в систему: greetd (docs/specs/2026-12-09-skeleton-niri-noctalia-design.md).
+[bootstrap.packages]
+"apt:greetd" = "latest"
+"apt:tuigreet" = "latest"
+
+[bootstrap.files."/etc/greetd/config.toml"]
+source = "config.toml"
+owner = "root"
+group = "root"
+mode = "0644"
+
+# Только включить при загрузке, не запускать сейчас: иначе greetd займёт экран у текущей сессии.
+[bootstrap.services.greetd]
+state = "unchanged"
+enabled = true
