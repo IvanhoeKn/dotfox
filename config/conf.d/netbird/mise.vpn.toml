@@ -1,0 +1,30 @@
+# NetBird — клиент mesh-VPN. Слой vpn, ЭТАП 0: пакет стоит, демон остановлен и выключен,
+# никуда не залогинен. План: docs/plans/2026-12-10-vpn-stack.md; схема двух аккаунтов — docs/plan.md, раздел 7.
+#
+# Репозиторий — официальный APT NetBird (docs.netbird.io/get-started/install/linux).
+# Ключ pkgs.netbird.io/debian/public.key: EFE3 7DF0 47DF 7CCD F1FC 54FA 83F7 9AD0 2977 8355
+# («Wiretrustee <dev@wiretrustee.com>», RSA 3072, 2021-09-25, без срока). На странице доков отпечаток
+# напечатан только для RPM-ключа (AA9C 09AA…A61F); этот снят с самого ключа, подпись InRelease им
+# проверена (gpgv, 2026-12-10).
+[bootstrap.apt.sources.netbird]
+uris = "https://pkgs.netbird.io/debian"
+suites = "stable"
+components = "main"
+key = "https://pkgs.netbird.io/debian/public.key"
+fingerprint = "EFE3 7DF0 47DF 7CCD F1FC 54FA 83F7 9AD0 2977 8355"
+
+[bootstrap.packages]
+# Только CLI + демон. Нужна версия ≥ 0.74.7: до неё SOCKS5 режима netstack (домашний аккаунт)
+# слушал 0.0.0.0 без пароля (CVE-2026-105428). В репо сейчас 0.85.0.
+"apt:netbird" = "latest"
+# НЕ на этапе 0:
+#   netbird-ui (+ libgtk-4-1 libwebkitgtk-6.0-4 xdg-utils) — приложение в трей, этап 3 (слой desktop);
+#   network-manager-netbird 0.1.12 — тянет network-manager, а на segfault сеть пока на ifupdown:
+#   NetworkManager ставим только на этапе 1, вместе с Сёмой у ноутбука.
+
+# postinst пакета сам делает `netbird service install && netbird service start`. Гасим: на этапе 0
+# демон не нужен. Вход (SSO) Сёма делает сам на этапе 3: `sudo systemctl enable --now netbird`,
+# затем `netbird up` (откроет браузер), и здесь state = "running", enabled = true.
+[bootstrap.services.netbird]
+state = "stopped"
+enabled = false

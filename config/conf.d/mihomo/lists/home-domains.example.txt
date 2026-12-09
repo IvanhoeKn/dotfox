@@ -1,0 +1,7 @@
+# Личный список mihomo «home-domains» — ПУСТАЯ ЗАГОТОВКА (в git). Имена домашних машин: через домашний NetBird (SOCKS 127.0.0.1:1081).
+# Настоящий список — рядом, файл home-domains.local.txt (в .gitignore, на машине в чекауте ~/work/dotfiles):
+# setup.sh кладёт его в /etc/mihomo/lists/home-domains.txt и перезапускает mihomo.
+# Формат: одна запись в строке, «#» — комментарий. Домены: «example.org» — ровно он, «+.example.org» — он и все поддомены, «*.example.org» — только поддомены.
+#
+# пример:
+# +.home.example

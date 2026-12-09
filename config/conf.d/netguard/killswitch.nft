@@ -1,0 +1,66 @@
+#!/usr/sbin/nft -f
+# netguard — kill switch, слой 2 (docs/plans/2026-12-10-vpn-stack.md). → /etc/netguard/killswitch.nft
+# Грузит netguard-killswitch.service (ЭТАП 0: юнит выключен и остановлен).
+#
+# Зачем: TUN-маршрутизатор защищает, только пока жив. Упал mihomo — его маршруты исчезли, и трафик
+# пошёл бы напрямую. Эта таблица живёт отдельно от mihomo и выпускает наружу только:
+#   • loopback; TUN mihomo (Meta); рабочий NetBird (wt*);
+#   • сам mihomo (пользователь mihomo) и пакеты NetBird с его меткой (NB_FWMARK_BASE 0x1BD00);
+#   • локальные сети (RFC 1918, link-local, multicast) — SSH из дома (ren → 192.168.0.229) живёт;
+#   • DHCP.
+# Остальное — отказ (reject: программа сразу видит ошибку, а не висит до таймаута).
+# DNS (:53, :853) наружу — только от mihomo, даже в локалку: иначе запросы утекли бы к DNS роутера.
+#
+# Своя таблица inet netguard: правила mihomo (auto-redirect) и NetBird не трогаем.
+# Снять руками: sudo nft delete table inet netguard
+
+# пересоздать таблицу атомарно (повторная загрузка не дублирует правила)
+table inet netguard
+delete table inet netguard
+
+table inet netguard {
+	set lan4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,   # RFC 1918
+			169.254.0.0/16,                               # link-local
+			224.0.0.0/4, 255.255.255.255                  # multicast, broadcast (mDNS, DHCP)
+		}
+	}
+
+	set lan6 {
+		type ipv6_addr
+		flags interval
+		elements = { fe80::/10, fc00::/7, ff00::/8 }      # link-local (+ NDP), ULA, multicast
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+
+		oif "lo" accept
+		oifname "Meta" accept                         # TUN mihomo
+		oifname "wt*" accept                          # рабочий NetBird (ядро)
+
+		meta skuid "mihomo" accept                    # исходящие самого mihomo (DIRECT, VPN, DoH)
+		meta mark & 0xffffff00 == 0x0001bd00 accept   # NetBird: WireGuard и служебный трафик с меткой
+
+		udp sport 68 udp dport 67 accept              # DHCPv4
+		udp sport 546 udp dport 547 accept            # DHCPv6
+
+		# DNS мимо mihomo — нельзя никому (даже в локалку)
+		meta l4proto { tcp, udp } th dport { 53, 853 } jump blocked
+
+		ip daddr @lan4 accept
+		ip6 daddr @lan6 accept
+
+		jump blocked
+	}
+
+	chain blocked {
+		limit rate 6/minute burst 10 packets log prefix "netguard: " level info
+		counter
+		meta l4proto tcp reject with tcp reset
+		reject with icmpx admin-prohibited
+	}
+}

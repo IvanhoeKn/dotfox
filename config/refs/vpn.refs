@@ -1,0 +1,16 @@
+# Слой vpn: только ссылки op://… на секреты в 1Password (сами значения — не в git).
+# Формат — env-файл для `op run --env-file`: ИМЯ=op://<vault>/<item>/<field>
+#
+# Пока ВСЁ закомментировано: `make secrets` склеивает все refs/*.refs, и ссылка на ещё не созданную
+# запись уронила бы `op run` для всех слоёв. Раскомментировать на этапе 3 (docs/plans/2026-12-10-vpn-stack.md),
+# когда записи будут в 1Password.
+#
+# Пароль API mihomo (его спрашивает metacubexd). Генерировать из букв и цифр, 32+ символа:
+#   op item create --category=password --title=mihomo-api --generate-password='letters,digits,32'
+# Читает config/conf.d/mihomo/setup.sh → /etc/mihomo/secret.env (0600).
+# MIHOMO_API_SECRET=op://Personal/mihomo-api/password
+#
+# VPN-выходы mihomo (AmneziaWG и др.): Secure Note с YAML-списком proxies (формат — mihomo/awg.yaml.tmpl).
+# MIHOMO_VPN_PROXIES=op://Personal/mihomo-vpn-proxies/notesPlain
+#
+# Вход в NetBird (рабочий и домашний) — SSO, Сёма сам в браузере; setup-ключи сюда не кладём.

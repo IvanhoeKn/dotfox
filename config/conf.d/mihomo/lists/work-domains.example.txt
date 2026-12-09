@@ -1,0 +1,7 @@
+# Личный список mihomo «work-domains» — ПУСТАЯ ЗАГОТОВКА (в git). Рабочие домены: через рабочий NetBird (wt0), DNS — systemd-resolved → DNS NetBird.
+# Настоящий список — рядом, файл work-domains.local.txt (в .gitignore, на машине в чекауте ~/work/dotfiles):
+# setup.sh кладёт его в /etc/mihomo/lists/work-domains.txt и перезапускает mihomo.
+# Формат: одна запись в строке, «#» — комментарий. Домены: «example.org» — ровно он, «+.example.org» — он и все поддомены, «*.example.org» — только поддомены.
+#
+# пример:
+# +.corp.example

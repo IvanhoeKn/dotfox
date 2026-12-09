@@ -7,8 +7,10 @@ env_conf_d = true  # дефолт с 2027.8.10
 [env_sets]
 # от общего к частному, машина последней (при совпадении ключей побеждает слой правее).
 # valhalla — слой работы (кодовые имена работ — проекты OpenJDK, docs/plan.md раздел 2).
-vivobook    = ["desktop", "asus", "intel-gpu", "valhalla", "vivobook"]
+vivobook    = ["desktop", "asus", "intel-gpu", "valhalla", "vpn", "vivobook"]
 work-laptop = ["desktop", "asus", "intel-gpu", "nvidia", "valhalla", "work-laptop"]
+# vpn — сеть: mihomo + metacubexd, NetBird, kill switch (docs/plans/2026-12-10-vpn-stack.md).
+# Vivobook — этап 0 (инертно); work-laptop — после обкатки.
 # на будущее:
 # vm        = ["desktop", "vm"]
 # server    = ["server"]

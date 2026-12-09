@@ -1,0 +1,228 @@
+# mihomo — маршрутизатор трафика. В репо: config/conf.d/mihomo/config.yaml,
+# на машине: /etc/mihomo/dotfiles.yaml (кладёт mise, слой vpn). План: docs/plans/2026-12-10-vpn-stack.md
+#
+# ЭТАП 0 — ИНЕРТНО:
+#   • TUN выключен (tun.enable: false): маршруты, DNS и файрвол системы не трогаются;
+#   • вход один — mixed-port на 127.0.0.1:7890, им пользуется только тот, кто сам укажет прокси
+#     (curl -x http://127.0.0.1:7890 …);
+#   • VPN-выходов ещё нет: группа VPN = REJECT, сайты из списка «только через VPN» отклоняются.
+#
+# Секретов в этом файле нет и не будет:
+#   • пароль API (его спрашивает metacubexd) — переменная CLASH_OVERRIDE_SECRET из
+#     /etc/mihomo/secret.env (0600), её пишет setup.sh из op://… при `make secrets`;
+#   • ключи AmneziaWG — отдельный файл-провайдер /etc/mihomo/secret/awg.yaml (этап 3, шаблон awg.yaml.tmpl);
+#   • личные домены и подсети — /etc/mihomo/lists/*.txt (из lists/*.local.txt, в git не попадают).
+#
+# «VPN выкл» ≠ `mode: direct`. Режим direct отключает правила целиком, и сайты из списка «только через
+# VPN» пошли бы напрямую. Поэтому режим всегда `rule`, а «выкл» = в группе Default выбран DIRECT,
+# в группе VPN-only — REJECT («строгий режим»). Именно это состояние и стоит на этапе 0.
+
+mode: rule
+log-level: info
+ipv6: false              # IPv6 через VPN не проверен; на этапе 2 strict-route сделает v6 недоступным, а не утечкой
+
+# --- входы -------------------------------------------------------------------------------------------
+mixed-port: 7890         # HTTP + SOCKS5 в одном порту
+bind-address: 127.0.0.1
+allow-lan: false         # с других машин не пускаем
+
+# --- управление: API + веб-панель metacubexd ---------------------------------------------------------
+# Панель: http://127.0.0.1:9090/ui/ → бэкенд http://127.0.0.1:9090, пароль — из /etc/mihomo/secret.env.
+external-controller: 127.0.0.1:9090
+external-ui: /usr/local/share/metacubexd   # статика v1.278.1 по sha256 (setup.sh), сама не обновляется
+# secret: НЕ здесь — CLASH_OVERRIDE_SECRET (см. шапку). Без секрета systemd mihomo не запустит.
+external-controller-cors:
+  allow-origins:
+    - http://127.0.0.1:9090                # только сама панель; чужие сайты в браузере — нет
+  allow-private-network: false
+
+profile:
+  store-selected: true   # выбор в группах (VPN/Default/…) переживает перезапуск — /var/lib/mihomo/cache.db
+  store-fake-ip: true
+
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict   # правила PROCESS-NAME (netbird); на Linux с TUN включается само
+
+# --- DNS -----------------------------------------------------------------------------------------------
+# На этапе 0 его никто не спрашивает (resolved/resolv.conf не трогаем); проверка: dig @127.0.0.1 -p 1053.
+# На этапе 2: systemd-resolved шлёт сюда всё, кроме рабочих доменов (их NetBird прописывает на wt0).
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: rule
+  fake-ip-filter:                      # кому отдаём настоящие адреса, а не 198.18.x.x
+    - RULE-SET,work-domains,real-ip    # рабочие имена — их резолвит DNS рабочего NetBird
+    - RULE-SET,home-domains,real-ip
+    - RULE-SET,category-ru,real-ip     # РФ-сайты: настоящие адреса (гео-проверки, правила по IP)
+    - DOMAIN-SUFFIX,lan,real-ip
+    - DOMAIN-SUFFIX,local,real-ip
+    - MATCH,fake-ip
+  default-nameserver:                  # только IP: чтобы разрешить имена DoH-серверов
+    - 77.88.8.8
+    - 1.1.1.1
+  nameserver:                          # всё остальное — DoH
+    # этап 2: дописать «#VPN» к каждому (запросы пойдут через VPN, провайдер их не увидит).
+    # Пока VPN-выходов нет, #VPN = REJECT → не резолвилось бы ничего зарубежного.
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+  proxy-server-nameserver:             # только для имён VPN-серверов (иначе курица и яйцо)
+    - 77.88.8.8
+    - 1.1.1.1
+  nameserver-policy:
+    # рабочие домены → системный резолвер → systemd-resolved → DNS рабочего NetBird на wt0
+    'rule-set:work-domains': system
+    # домашние имена → DNS домашнего NetBird через его SOCKS (❓ работает ли DNS через SOCKS — проверить на этапе 3):
+    # 'rule-set:home-domains': 'udp://<IP DNS домашнего NetBird>#netbird-home'
+    # РФ-сайты → российский DNS напрямую (резолвятся «как дома»)
+    'rule-set:category-ru':
+      - 77.88.8.8
+      - 77.88.8.1
+
+# --- TUN (весь трафик машины) — ВЫКЛЮЧЕН до этапа 2 ---------------------------------------------------
+# Включать сначала ВРЕМЕННО через API под «мёртвой рукой»: sudo netguard-try tun-on (файл не меняется).
+tun:
+  enable: false
+  device: Meta
+  auto-route: true
+  auto-redirect: true            # nftables, Linux
+  auto-detect-interface: true    # свои исходящие mihomo привязывает к реальному интерфейсу
+  strict-route: true             # чего TUN не умеет — недоступно, а не мимо (защита от утечек)
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  route-exclude-address:         # эти адреса в TUN не попадают вообще (идут как сейчас)
+    - 192.168.0.0/16             # домашняя локалка: SSH с ren приходит с 192.168.0.229 — должен жить
+    - 172.16.0.0/12
+    - 169.254.0.0/16
+    - 100.64.0.0/10              # рабочий NetBird (wt0): маршруты и DNS ведёт он сам
+    # 10.0.0.0/8 НЕ исключаем целиком: туда ляжет диапазон домашнего NetBird (например 10.77.0.0/24),
+    # и он должен попасть в TUN → правило home-cidr → SOCKS netbird-home. Остальные 10.x — DIRECT правилом.
+  route-exclude-address-set:
+    - work-cidr                  # рабочие подсети из личного списка — тоже мимо TUN
+
+# --- выходы ----------------------------------------------------------------------------------------------
+proxies:
+  # «Напрямую, но через рабочий NetBird»: сокет привязан к wt0. Нет wt0 (NetBird не поднят) — ошибка, не утечка.
+  - name: work-wt0
+    type: direct
+    interface-name: wt0
+    udp: true
+  # Домашний NetBird: второй экземпляр в режиме netstack, SOCKS5 только на 127.0.0.1:1081 (этап 3).
+  # Пока его нет — соединения в дом просто не устанавливаются.
+  - name: netbird-home
+    type: socks5
+    server: 127.0.0.1
+    port: 1081
+    udp: true
+
+# AmneziaWG и другие VPN-выходы — НЕ здесь, а в файле-провайдере с ключами (этап 3).
+# Файл /etc/mihomo/secret/awg.yaml (root:mihomo 0640) рендерит mise из шаблона awg.yaml.tmpl
+# при `make secrets` (значения — op://… из config/refs/vpn.refs). Включить — раскомментировать:
+# proxy-providers:
+#   awg:
+#     type: file
+#     path: /etc/mihomo/secret/awg.yaml
+#     health-check:
+#       enable: true
+#       url: https://www.gstatic.com/generate_204
+#       interval: 120
+#       lazy: false
+
+# --- группы ----------------------------------------------------------------------------------------------
+proxy-groups:
+  # Пул VPN-выходов. DIRECT здесь нет и не будет: VPN упал → отказ, а не «тихо напрямую».
+  - name: VPN
+    type: select
+    proxies:
+      - REJECT                   # этап 0: выходов нет
+    # этап 3: use: [awg]; type: fallback (первый живой) — REJECT оставить последним
+    empty-fallback: REJECT       # ВАЖНО: по умолчанию пустая группа = COMPATIBLE, а это DIRECT (утечка)
+  # Список «только через VPN». Строгий режим: «VPN выкл» = REJECT, напрямую — никогда.
+  - name: VPN-only
+    type: select
+    proxies:
+      - REJECT                   # первым = выбран по умолчанию (на этапе 0 — «выкл»)
+      - VPN
+  # Всё остальное. «VPN выкл» = DIRECT, «вкл» = VPN.
+  - name: Default
+    type: select
+    proxies:
+      - DIRECT
+      - VPN
+
+# --- наборы правил ----------------------------------------------------------------------------------------
+rule-providers:
+  # Личные списки (домены, подсети): /etc/mihomo/lists/<имя>.txt. Источник — lists/<имя>.local.txt в чекауте
+  # на машине (в .gitignore), без него — пустая заготовка lists/<имя>.example.txt. Формат: строка = запись.
+  vpn-only:
+    type: file
+    behavior: domain
+    format: text
+    path: /etc/mihomo/lists/vpn-only.txt
+  work-domains:
+    type: file
+    behavior: domain
+    format: text
+    path: /etc/mihomo/lists/work-domains.txt
+  work-cidr:
+    type: file
+    behavior: ipcidr
+    format: text
+    path: /etc/mihomo/lists/work-cidr.txt
+  home-domains:
+    type: file
+    behavior: domain
+    format: text
+    path: /etc/mihomo/lists/home-domains.txt
+  home-cidr:
+    type: file
+    behavior: ipcidr
+    format: text
+    path: /etc/mihomo/lists/home-cidr.txt
+  # Публичные списки MetaCubeX/meta-rules-dat (бинарный .mrs, раз в сутки, качаются напрямую).
+  # Не скачались — mihomo пишет ошибку в журнал и работает без них (РФ уйдёт в Default).
+  category-ru:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/category-ru.mrs
+    path: ./providers/category-ru.mrs
+    interval: 86400
+    proxy: DIRECT
+  geoip-ru:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/ru.mrs
+    path: ./providers/geoip-ru.mrs
+    interval: 86400
+    proxy: DIRECT
+
+# --- правила (сверху вниз, первое совпадение) -------------------------------------------------------------
+rules:
+  # служебный трафик NetBird не крутим
+  - PROCESS-NAME,netbird,DIRECT
+  # локалка и спецадреса — напрямую
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  # работа → через wt0 (на этапе 2+ в TUN сюда почти ничего не дойдёт: подсети исключены выше)
+  - RULE-SET,work-domains,work-wt0
+  - RULE-SET,work-cidr,work-wt0,no-resolve
+  # дом → домашний NetBird (SOCKS). Выше 10.0.0.0/8 и 100.64.0.0/10: его диапазон может лежать внутри
+  - RULE-SET,home-domains,netbird-home
+  - RULE-SET,home-cidr,netbird-home,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,work-wt0,no-resolve
+  # только через VPN (иначе отказ). Выше РФ: явный личный список важнее общего
+  - RULE-SET,vpn-only,VPN-only
+  # Россия — напрямую
+  - RULE-SET,category-ru,DIRECT
+  - RULE-SET,geoip-ru,DIRECT
+  # остальное — по выбору в группе Default (DIRECT = «VPN выкл»)
+  - MATCH,Default

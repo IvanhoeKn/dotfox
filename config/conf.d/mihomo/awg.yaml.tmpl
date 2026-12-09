@@ -1,0 +1,43 @@
+# ШАБЛОН, НЕ ПОДКЛЮЧЁН (этап 3). Файл-провайдер VPN-выходов mihomo (AmneziaWG и др.).
+# Всё про серверы (адреса, ключи, параметры обфускации) — одной Secure Note в 1Password
+# (docs/plan.md, раздел 2.2: «Конфиг AmneziaWG — Secure Note»), в git только этот каркас.
+#
+# Подключение (этап 3), в mihomo/mise.vpn.toml:
+#
+#   [bootstrap.secrets]
+#   vpn_proxies = "MIHOMO_VPN_PROXIES"          # ← config/refs/vpn.refs: MIHOMO_VPN_PROXIES=op://…
+#
+#   [bootstrap.files."/etc/mihomo/secret/awg.yaml"]
+#   source = "awg.yaml.tmpl"
+#   template = true
+#   owner = "root"
+#   group = "mihomo"      # mihomo работает от своего пользователя и должен читать файл
+#   mode = "0640"
+#   notify = ["mihomo"]
+#
+# ⚠️ Пока шаблон подключён, `make install` без 1Password остановится ДО любых изменений (так mise
+# обращается с секретами) → подключать вместе с записью в config/refs/vpn.refs и только когда
+# 1Password CLI уже стоит на машине.
+#
+# Что лежит в Secure Note — список выходов в YAML с отступом 2 пробела (поля:
+# https://wiki.metacubex.one/en/config/proxies/wg/ ; берём из гостевого .conf Amnezia):
+#
+#   - name: awg-nl
+#     type: wireguard
+#     server: <Endpoint без порта>
+#     port: <порт из Endpoint>
+#     ip: <Address из [Interface]>
+#     private-key: <PrivateKey>
+#     public-key: <PublicKey из [Peer]>
+#     pre-shared-key: <PresharedKey>
+#     allowed-ips: ["0.0.0.0/0"]       # что куда идёт, решают правила mihomo
+#     udp: true
+#     mtu: 1280
+#     amnezia-wg-option:               # Jc, Jmin, Jmax, S1…S4, H1…H4, I1…I5 из .conf
+#       version: 2                     # 3 — только для серверов AmneziaWG 3.x
+#       jc: …
+#
+# Имена выходов — латиницей без пробелов, «awg-<страна>»: их видно в панели и в поповере бара.
+# Группа VPN берёт их все через `use: [awg]` (config.yaml, этап 3).
+proxies:
+{{ secret(name="vpn_proxies") }}

@@ -1,0 +1,53 @@
+# mihomo — маршрутизатор трафика (ядро MetaCubeX) + веб-панель metacubexd. Слой vpn.
+# План и этапы: docs/plans/2026-12-10-vpn-stack.md. Решение — docs/plan.md, раздел 7 (вариант A).
+#
+# ЭТАП 0 — инертно: сервис работает, но в конфиге TUN выключен, вход только 127.0.0.1:7890,
+# маршруты, DNS и файрвол системы не меняются. Слой vpn пока НЕ включён ни на одной машине
+# (config/miserc.toml).
+#
+# Откуда что: mihomo в Debian нет, apt-репо у MetaCubeX нет → .deb из GitHub-релиза по sha256
+# (setup.sh, хук ниже). Версия и хеш зафиксированы в setup.sh.
+# Удалить слой: `mise bootstrap unapply vpn` + `sudo apt remove mihomo` +
+# `sudo rm -rf /etc/mihomo /var/lib/mihomo /usr/local/share/metacubexd` (apt/хуки mise сам не откатывает).
+
+# Свой системный пользователь: mihomo не работает от root, kill switch узнаёт его трафик по UID.
+[bootstrap.groups.mihomo]
+system = true
+
+[bootstrap.users.mihomo]
+system = true
+group = "mihomo"
+home = "/var/lib/mihomo"
+shell = "/usr/sbin/nologin"
+comment = "mihomo (dotfiles, слой vpn)"
+create_home = false   # каталог создаёт systemd (StateDirectory)
+
+# .deb mihomo, статика metacubexd, пароль API, личные списки (идемпотентно, по sha256).
+# ~/.config/mise — симлинк на config/ репо (Makefile, --config-dir config).
+[bootstrap.hooks.post-packages]
+description = "mihomo: .deb и metacubexd с GitHub (sha256), пароль API, личные списки"
+run = 'sh "$HOME/.config/mise/conf.d/mihomo/setup.sh"'
+
+# Конфиг — своим именем, а не /etc/mihomo/config.yaml: тот принадлежит пакету (conffile),
+# и обновление .deb начало бы спрашивать про «изменённый файл».
+[bootstrap.files."/etc/mihomo/dotfiles.yaml"]
+source = "config.yaml"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["mihomo"]
+
+[bootstrap.directories."/etc/systemd/system/mihomo.service.d"]
+mode = "0755"
+
+[bootstrap.files."/etc/systemd/system/mihomo.service.d/10-dotfiles.conf"]
+source = "mihomo.service.conf"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["mihomo"]
+
+[bootstrap.services.mihomo]
+state = "running"
+enabled = true
+on_change = "restart"   # SIGHUP у mihomo не перечитывает файл
