@@ -109,7 +109,7 @@ dotfiles/
         ├── niri/            # mise.desktop.toml: OBS-репо, niri, xwayland-satellite, порталы, config.kdl
         │                    # mise.vivobook.toml + vivobook.kdl → ~/.config/niri/host.kdl
         ├── noctalia/        # mise.desktop.toml: репо pkg.noctalia.dev, noctalia, конфиг TOML
-        ├── noctalia-greeter/  # mise.desktop.toml: greetd, noctalia-greeter, greeter.toml, включить greetd
+        ├── greetd/          # mise.desktop.toml: greetd, tuigreet → noctalia-greeter, greeter.toml, включить greetd
         ├── ghostty/         # mise.desktop.toml: ghostty, config
         ├── firefox/         # mise.desktop.toml: APT Mozilla, firefox
         ├── pipewire/        # mise.desktop.toml: pipewire-audio, wireplumber (если не придут зависимостями)
@@ -169,7 +169,8 @@ dotfiles/
 **niri.** Из OBS DankLinux (ключ по плану). `config.kdl` в репо: основа — дефолтный конфиг niri
 26.04, плюс:
 - `input { keyboard { xkb { layout "us,ru"; options "ctrl:nocaps,grp:win_space_toggle"; } } }` —
-  **[моё]** переключение раскладки Super+Space (проверить, что не конфликтует с биндами);
+  **[моё]** переключение раскладки Super+Space; Noctalia по умолчанию вешает туда лаунчер, поэтому
+  лаунчер — на `Mod+D` (стандартный бинд niri для лаунчера);
 - `spawn-at-startup "noctalia"`; бинды на лаунчер, блокировку и т. п. — командами Noctalia;
 - в конце `include optional=true "host.kdl"` (хостовый экран), потом общий `monitors.kdl` по плану;
 - `vivobook.kdl` → `~/.config/niri/host.kdl`: eDP в `0,0`, режим и масштаб по `niri msg outputs`.
