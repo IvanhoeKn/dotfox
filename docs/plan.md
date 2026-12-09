@@ -37,6 +37,7 @@
 | Репозиторий dotfiles | **GitHub** | ✅ |
 | Композитор | **niri** | ✅ |
 | Оболочка (бар, лаунчер, уведомления, polkit) | **Noctalia v5** | ✅ |
+| Внешний вид | строгий «как macOS»: палитра JetBrains (тёмная High Contrast / светлая Light), плоский бар сверху с блюром, окна gaps 6 / рамка 1 px / радиус 10, обои JDM | 🟡 обкатываем на segfault |
 | Терминал | **Ghostty**; ждём Rex (Linux-клиент планируется в 2027) | ✅ |
 | Шелл | **zsh без фреймворков** (без oh-my-zsh), только нужное | ✅ |
 | Браузеры | **Firefox** на каждый день + **LibreWolf** для приватности | ✅ |
@@ -268,9 +269,21 @@ fingerprint = "20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115"   # ключ �
   (`https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb`), затем
   `/etc/apt/sources.list.d/noctalia-trixie.sources` из
   `https://pkg.noctalia.dev/deb/noctalia-trixie.sources`, затем `apt install noctalia`.
-- **Темы Material You** от обоев (`wallpaper_scheme`: `m3-tonal-spot`, `m3-fruit-salad`,
-  `m3-rainbow`…). Шаблоны для GTK3/4, Qt, Ghostty, niri, btop, cava и других.
+- Умеет темы Material You от обоев, но **мы их не используем**: они дают бледные пастельные цвета.
+  Своя палитра `config/conf.d/noctalia/palettes/JetBrains.json` (`source = "custom"`): тёмная —
+  JetBrains High Contrast (чёрный фон, сочные акценты, основной — оранжевый `#ed864a`), светлая —
+  JetBrains Light (белый фон, синий `#1750eb`). Из неё же через шаблоны красятся Ghostty и GTK.
   Neovim на сервере берёт 16 цветов терминала.
+- Вид (2026-12-09, выбор Сёмы по галереям `~/yt-notes/gallery/`): бар — плоская полоса во всю ширину
+  (30 px, без скруглений и «пилюль», прозрачность 0.8 + блюр niri), панели «как macOS» (скругления
+  ×0.6, тонкая линия по краю, лёгкая прозрачность), шрифт Inter. Окна niri: `gaps 6`, кольцо фокуса
+  выключено, рамка 1 px, тень, `geometry-corner-radius 10`, `prefer-no-csd`. Блюр — только под
+  Noctalia, окна не блюрим. Виджеты на рабочем столе — пока нет (из галереи понравились только
+  выпадающие панели в стиле glimpse).
+- Обои **не в git** (у wallhaven — только личное использование): `~/Pictures/Wallpapers`, по умолчанию
+  `W202-r34-golden.jpg`. ❓ Как доставлять обои на новую машину (свой приватный бакет/репо).
+- ⚠️ Файл `~/.local/state/noctalia/settings.toml` (правки из GUI) перебивает конфиг из репо: мастер
+  первого запуска записал туда `[theme] source = "builtin"`. Если вид «не слушается» репо — смотреть туда.
 - **Плагины** (около 410, Luau): ИИ-чат `ai-hub` и `mimir`, Claude Code через
   `claude-sessions`, плеер `flexa` и `lyrics`, визуализаторы, `super-caffeine`. Плагины —
   это доверенный код, смотрим перед установкой.
