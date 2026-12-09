@@ -28,12 +28,13 @@ enabled = true
 lock_before_suspend = true
 
 # Простой: блокировка и гашение экрана, без сна — пока сеть на USB-донгле (спека, раздел 6).
+# На время обкатки — 30/35 минут (агент работает по SSH, Сёма просил не блокировать быстро).
 [idle.behavior.lock]
-timeout = 600
+timeout = 1800
 action = "lock"
 enabled = true
 
 [idle.behavior.screen-off]
-timeout = 660
+timeout = 2100
 action = "screen_off"
 enabled = true
