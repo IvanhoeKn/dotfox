@@ -273,6 +273,12 @@ layout {
 // which may be more convenient to use.
 // See the binds section below for more spawn examples.
 
+// dotfiles: даты и время по-русски («чт, 10 дек») у всего, что запускает niri; язык программ — английский.
+// Локаль генерирует config/conf.d/locale/mise.desktop.toml.
+environment {
+    LC_TIME "ru_RU.UTF-8"
+}
+
 // dotfiles: оболочка — Noctalia (бар, лаунчер, уведомления, блокировка, polkit)
 spawn-at-startup "noctalia"
 

@@ -55,6 +55,7 @@ shadow = true
 padding = 12
 widget_spacing = 6
 capsule = false
+show_tooltip = false          # никаких подсказок при наведении: значок говорит сам за себя
 start  = ["workspaces"]
 center = ["clock"]
 # network — через NetworkManager, bluetooth — через BlueZ: на segfault появятся после перехода на
@@ -64,8 +65,8 @@ end    = ["tray", "network", "bluetooth", "keyboard_layout", "volume", "battery"
 [widget.clock]
 format = "{:%a %d %b   %H:%M}"
 
-# Сеть и Bluetooth: статус значком, имя сети/устройства — при наведении; клик открывает список
-# сетей/устройств с переключателем прямо под значком (open_near_click_control_center ниже).
+# Сеть и Bluetooth: статус значком; клик открывает список сетей/устройств с переключателем
+# прямо под значком (open_near_click_control_center выше).
 [widget.network]
 peek = true
 vpn_status = "both"           # щит VPN рядом со значком сети
@@ -93,6 +94,15 @@ left = "exec noctalia msg panel-toggle control-center power"
 # Раскладка — только индикатор: клик ничего не делает (переключение — Super+Space).
 [widget.keyboard_layout.actions]
 left = "none"
+
+# Погода — Open-Meteo, без ключей. Город — здесь же, обычным конфигом.
+[location]
+address = "Moscow, Russia"
+
+[weather]
+enabled = true
+unit = "metric"
+effects = false               # без анимаций снега/дождя поверх экрана
 
 [lockscreen]
 enabled = true
