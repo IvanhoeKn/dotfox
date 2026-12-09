@@ -4,4 +4,5 @@
 # Ядро 6.12 из trixie остаётся установленным: откат — GRUB → Advanced options → 6.12.
 [bootstrap.packages]
 "apt:linux-image-amd64" = "7.3.4-1~bpo13+1"
+"apt:linux-base" = "4.17~bpo13+1"                # PreDepends ядра 7.3, в trixie только 4.12
 "apt:firmware-mediatek" = "20260916-1~bpo13+1"
