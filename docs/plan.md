@@ -290,7 +290,7 @@ fingerprint = "20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115"   # ключ �
 - **herdr** (TUI на Rust, переживает отключение, показывает статус агентов) или
   **tmux + отдельное окно Ghostty на задачу** как колонка niri (ближе к Мокевнину).
 - Буфер обмена по SSH через OSC 52, превью через `ssh -L` или NetBird.
-- ⚠️ Рабочий код МТТЕХ на внешнем сервере — сначала проверить политику компании.
+- ⚠️ Рабочий код на внешнем сервере — сначала проверить политику компании.
 
 ### Приложения на ноутбуке
 
@@ -627,6 +627,9 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Питание: `powerprofilesctl`, `platform_profile`, лимит 80 % держится после перезагрузки и сна, ватты в простое (ориентир 13–16 Вт), расход за ночь в s2idle.
 - [ ] Прошивки: `isenkram-autoinstall-firmware -l` пусто, `journalctl -k | grep -i firmware` без ошибок; звук — `sof-audio-pci-intel-tgl` или `snd_hda_intel`.
 - [x] Перед первым push на GitHub: личная git-идентичность в репо и переписать авторов коммитов (2026-12-09: все коммиты от `ivanhoe_fx <…@users.noreply.github.com>`).
+- [ ] Wi-Fi в баре Noctalia: виджет и Control Center работают только через **NetworkManager**, а на
+  `segfault` сеть сейчас через `ifupdown` + `wpasupplicant` (донгл, по нему же идёт SSH). Проработать
+  отдельно: переезд на NM, план отката, только вместе с Сёмой у ноутбука.
 - [ ] Доступ `ren` → `segfault` вне дома: домашний NetBird вторым экземпляром в netstack на
   `segfault` и на `ren` (на `ren` основной NetBird рабочий, его не трогаем). Сейчас — только дома (`docs/hardware/vivobook.md`, «Доступ с `ren`»).
 
