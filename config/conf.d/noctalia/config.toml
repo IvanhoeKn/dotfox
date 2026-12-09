@@ -19,7 +19,11 @@ alpha = 0.35
 
 # Выпадающие панели: слегка прозрачные (под ними блюр niri), тонкая линия по краю.
 [shell.panel]
-open_near_click_control_center = true   # панели сети/BT/звука открываются под нажатым значком
+# Клик по сети / Bluetooth / звуку — только их вкладка (без бокового меню, см. [control_center])
+# прямо под значком. Центр управления целиком (кнопка-ползунки, батарея) открывается через IPC —
+# тогда действует позиция: строго по центру под баром.
+open_near_click_control_center = true
+control_center_position = "center"
 transparency_mode = "soft"
 borders = true
 border_width = 1.0
@@ -72,6 +76,23 @@ peek = true                   # правый клик — вкл/выкл ада
 # Центр управления — нейтральный значок вместо совы-логотипа Noctalia.
 [widget.control-center]
 glyph = "adjustments-horizontal"
+[widget.control-center.actions]
+left = "exec noctalia msg panel-toggle control-center"   # по центру, а не у края
+
+[control_center]
+sidebar = "compact"           # центр целиком: меню из значков слева
+sidebar_section = "none"      # вкладка по клику на значок сети/BT/звука: только она, без меню
+
+# Батарея — рисунком с уровнем заряда и процентом внутри; клик — центр управления по центру.
+[widget.battery]
+display_mode = "graphic"
+show_label = true
+[widget.battery.actions]
+left = "exec noctalia msg panel-toggle control-center power"
+
+# Раскладка — только индикатор: клик ничего не делает (переключение — Super+Space).
+[widget.keyboard_layout.actions]
+left = "none"
 
 [lockscreen]
 enabled = true
