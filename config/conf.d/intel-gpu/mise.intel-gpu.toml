@@ -1,0 +1,12 @@
+# Слой intel-gpu: прошивки и VA-API (аппаратное видео в Firefox).
+# Папка без mise.toml: всё грузится только при слое intel-gpu.
+
+# Предохранитель: слой включён по ошибке на машине без Intel GPU — падаем до установки пакетов.
+[bootstrap.hooks.pre-packages]
+description = "intel-gpu: проверка, что видеокарта Intel есть"
+run = "lspci -nn | grep -Eiq '(VGA|Display|3D).*\\[8086:' || { echo 'intel-gpu: Intel GPU не найден (lspci) — слой включён по ошибке'; exit 1; }"
+
+[bootstrap.packages]
+"apt:firmware-intel-graphics" = "latest"
+"apt:intel-media-va-driver" = "latest"
+"apt:vainfo" = "latest"

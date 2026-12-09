@@ -1,0 +1,4 @@
+# Звук: PipeWire + WirePlumber. user-сервисы пакеты включают сами (systemctl --global).
+[bootstrap.packages]
+"apt:pipewire-audio" = "latest"
+"apt:wireplumber" = "latest"

@@ -1,0 +1,9 @@
+# Питание: батарея (UPower) и профили (power-profiles-daemon) — их читает Noctalia.
+# TLP, tuned, auto-cpufreq не ставим (docs/plan.md, раздел 3, «Питание»).
+[bootstrap.packages]
+"apt:upower" = "latest"
+"apt:power-profiles-daemon" = "latest"
+
+[bootstrap.services.power-profiles-daemon]
+state = "running"
+enabled = true

@@ -1,0 +1,5 @@
+# Шрифты: Inter — интерфейс, JetBrains Mono — терминал, Noto Color Emoji — эмодзи.
+[bootstrap.packages]
+"apt:fonts-inter" = "latest"
+"apt:fonts-jetbrains-mono" = "latest"
+"apt:fonts-noto-color-emoji" = "latest"
