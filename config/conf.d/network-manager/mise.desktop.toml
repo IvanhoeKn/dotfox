@@ -14,6 +14,12 @@ dns=none
 
 [ifupdown]
 managed=false
+
+# Пока основной путь (и SSH) — донгл на ifupdown (метрика dhcpcd ~3002): у подключений NM маршрут
+# по умолчанию «дальше» (4000), чтобы трафик не перескочил на встроенный Wi-Fi. Убрать вместе с донглом.
+[connection]
+ipv4.route-metric=4000
+ipv6.route-metric=4000
 """
 owner = "root"
 group = "root"
