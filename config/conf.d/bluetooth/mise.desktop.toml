@@ -1,0 +1,7 @@
+# Bluetooth: BlueZ — для виджета и панели Bluetooth в баре Noctalia. Без GNOME-апплетов.
+[bootstrap.packages]
+"apt:bluez" = "latest"
+
+[bootstrap.services.bluetooth]
+state = "started"
+enabled = true

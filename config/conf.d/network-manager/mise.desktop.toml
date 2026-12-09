@@ -1,0 +1,20 @@
+# NetworkManager — сеть для бара Noctalia (виджет Wi-Fi и панель работают только через него) и для
+# NetBird-плагина. Интерфейсы из /etc/network/interfaces (USB-донгл на Vivobook) NM не трогает
+# (плагин ifupdown, managed=false) — по донглу идёт SSH, он остаётся запасным путём.
+[bootstrap.packages]
+"apt:network-manager" = "latest"
+
+[bootstrap.files."/etc/NetworkManager/conf.d/10-dotfiles.conf"]
+content = """# dotfiles (config/conf.d/network-manager/mise.desktop.toml)
+[main]
+plugins=ifupdown,keyfile
+# /etc/resolv.conf пока ведёт dhcpcd донгла; NM его не трогает. С переходом на systemd-resolved
+# (VPN-стек, этап 2) — dns=systemd-resolved.
+dns=none
+
+[ifupdown]
+managed=false
+"""
+owner = "root"
+group = "root"
+mode = "0644"
