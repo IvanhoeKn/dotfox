@@ -117,7 +117,7 @@ input {
 // https://niri-wm.github.io/niri/Configuration:-Layout
 layout {
     // Set gaps around windows in logical pixels.
-    gaps 16
+    gaps 6  // dotfiles: плотно (было 16)
 
     // When to center a column when changing focus, options are:
     // - "never", default behavior, focusing an off-screen column will keep at the left
@@ -162,7 +162,7 @@ layout {
     // You can change how the focus ring looks.
     focus-ring {
         // Uncomment this line to disable the focus ring.
-        // off
+        off  // dotfiles: вместо жирного кольца — тонкая рамка (border ниже)
 
         // How many logical pixels the ring extends out from the windows.
         width 4
@@ -201,11 +201,10 @@ layout {
     border {
         // The settings are the same as for the focus ring.
         // If you enable the border, you probably want to disable the focus ring.
-        off
-
-        width 4
-        active-color "#ffc87f"
-        inactive-color "#505050"
+        // dotfiles: рамка 1 px, как у окон macOS: заметная у активного, почти невидимая у остальных
+        width 1
+        active-color "#ffffff59"
+        inactive-color "#ffffff14"
 
         // Color of the border around windows that request your attention.
         urgent-color "#9b0000"
@@ -221,7 +220,7 @@ layout {
     // You can enable drop shadows for windows.
     shadow {
         // Uncomment the next line to enable shadows.
-        // on
+        on  // dotfiles: мягкая тень «окно над столом»
 
         // By default, the shadow draws only around its window, and not behind it.
         // Uncomment this setting to make the shadow draw behind its window.
@@ -243,16 +242,17 @@ layout {
         // pixels and match the CSS box-shadow properties.
 
         // Softness controls the shadow blur radius.
-        softness 30
+        softness 24
 
         // Spread expands the shadow.
-        spread 5
+        spread 0
 
         // Offset moves the shadow relative to the window.
-        offset x=0 y=5
+        offset x=0 y=6
 
         // You can also change the shadow color and opacity.
-        color "#0007"
+        color "#00000066"
+        inactive-color "#00000033"
     }
 
     // Struts shrink the area occupied by windows, similarly to layer-shell panels.
@@ -289,7 +289,8 @@ hotkey-overlay {
 // Additionally, clients will be informed that they are tiled, removing some client-side rounded corners.
 // This option will also fix border/focus ring drawing behind some semitransparent windows.
 // After enabling or disabling this, you need to restart the apps for this to take effect.
-// prefer-no-csd
+// dotfiles: приложения не рисуют свои заголовки и тени — рамку, тень и скругление рисует niri
+prefer-no-csd
 
 // You can change the path where screenshots are saved.
 // A ~ at the front will be expanded to the home directory.
@@ -345,10 +346,9 @@ window-rule {
     // block-out-from "screencast"
 }
 
-// Example: enable rounded corners for all windows.
-// (This example rule is commented out with a "/-" in front.)
-/-window-rule {
-    geometry-corner-radius 12
+// dotfiles: малое скругление окон, как в macOS
+window-rule {
+    geometry-corner-radius 10
     clip-to-geometry true
 }
 
@@ -651,6 +651,21 @@ window-rule {
 layer-rule {
     match namespace="^noctalia-backdrop"
     place-within-backdrop true
+}
+// Блюр (niri 26.04, docs.noctalia.dev → Compositor settings → Niri): только под баром и панелями
+// Noctalia (они сами просят его через ext-background-effect), окна не блюрим. xray false — под панелью
+// размыто то, что реально под ней (окна), а не только обои.
+layer-rule {
+    match namespace="^noctalia-(bar-[^\"]+|notification|dock|panel|attached-panel|osd)$"
+    background-effect {
+        xray false
+    }
+}
+blur {
+    passes 2
+    offset 3.0
+    noise 0.02
+    saturation 1.2
 }
 debug {
     // уведомления Noctalia могут активировать окна

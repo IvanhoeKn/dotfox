@@ -40,3 +40,5 @@ phase = "pre-packages"
 # ~/.local/state/noctalia/settings.toml (поверх базы, в git не попадает).
 [dotfiles]
 "~/.config/noctalia/config.toml" = "config.toml"
+# своя палитра (тёмная — JetBrains High Contrast, светлая — JetBrains Light)
+"~/.config/noctalia/palettes/JetBrains.json" = "palettes/JetBrains.json"

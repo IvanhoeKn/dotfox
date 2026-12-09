@@ -3,9 +3,26 @@
 # удачные переносим сюда руками. Проверка: `noctalia config validate`.
 
 [theme]
-mode = "dark"
-source = "wallpaper"          # Material You от обоев
-wallpaper_scheme = "m3-tonal-spot"
+mode = "dark"                 # светлая: `noctalia msg theme-mode-toggle` или переключатель в центре управления
+source = "custom"             # не Material You от обоев: он и давал бледные пастельные цвета
+custom_palette = "JetBrains"  # palettes/JetBrains.json: тёмная — JetBrains High Contrast, светлая — JetBrains Light
+
+# Строгий вид «как macOS»: малые скругления, без обводок у кнопок/карточек, Inter.
+[shell]
+font_family = "Inter"
+corner_radius_scale = 0.6
+button_borders = false
+card_borders = false
+
+[shell.shadow]
+alpha = 0.35
+
+# Выпадающие панели: слегка прозрачные (под ними блюр niri), тонкая линия по краю.
+[shell.panel]
+transparency_mode = "soft"
+borders = true
+border_width = 1.0
+shadow = true
 
 [theme.templates]
 # Цвета темы для других программ. Только те, что не пишут в наши файлы-симлинки:
@@ -18,6 +35,19 @@ builtin_ids = ["ghostty", "gtk3", "gtk4"]
 
 [bar.default]
 position = "top"
+# Плоская полоса во всю ширину, без скруглений и «пилюль», полупрозрачная с блюром.
+thickness = 30
+margin_ends = 0
+margin_edge = 0
+radius = 0
+concave_edge_corners = false
+background_opacity = 0.8
+compositor_blur = true
+shadow = false
+border_width = 0.0
+padding = 10
+widget_spacing = 4
+capsule = false
 start  = ["launcher", "workspaces"]
 center = ["clock"]
 # network нет: виджет работает через NetworkManager, а он пока не стоит (❓ в docs/plan.md)
@@ -38,3 +68,19 @@ enabled = true
 timeout = 2100
 action = "screen_off"
 enabled = true
+
+# Обои: не в git (лицензии wallhaven — только для личного пользования), лежат в ~/Pictures/Wallpapers.
+[wallpaper]
+directory = "~/Pictures/Wallpapers"
+fill_mode = "crop"
+transition = ["fade"]
+transition_duration = 600
+
+[wallpaper.default]
+path = "~/Pictures/Wallpapers/W202-r34-golden.jpg"
+
+# Размытая копия обоев — фон обзора niri (Mod+O); правило place-within-backdrop в niri/config.kdl.
+[backdrop]
+enabled = true
+blur_intensity = 0.5
+tint_intensity = 0.3
