@@ -1,0 +1,3 @@
+# Слой работы valhalla: git для репозиториев в ~/work/valhalla/.
+[dotfiles]
+"~/.config/git/valhalla.inc" = "valhalla.inc"

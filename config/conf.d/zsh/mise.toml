@@ -1,0 +1,17 @@
+# zsh без фреймворков (docs/plan.md, раздел 4). Грузится на любой машине.
+[bootstrap.packages]
+"apt:zsh" = "latest"
+"apt:zsh-autosuggestions" = "latest"
+"apt:zsh-syntax-highlighting" = "latest"
+
+[bootstrap.user]
+login_shell = "zsh"
+
+# ~/.zshrc целиком наш (симлинк), активацию mise он делает сам;
+# в ~/.zprofile mise пишет свой блок с шимами — для программ, которые читают только login-профиль.
+[bootstrap.mise_shell_activate]
+zprofile = "shims"
+zshrc = false
+
+[dotfiles]
+"~/.zshrc" = "zshrc"

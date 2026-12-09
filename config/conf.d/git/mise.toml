@@ -1,0 +1,5 @@
+[bootstrap.packages]
+"apt:git" = "latest"
+
+[dotfiles]
+"~/.config/git/config" = "config"

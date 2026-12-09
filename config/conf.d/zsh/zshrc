@@ -1,0 +1,39 @@
+# ~/.zshrc — симлинк из dotfiles (config/conf.d/zsh/zshrc). Без фреймворков.
+
+# --- история ---
+HISTFILE=~/.zsh_history
+HISTSIZE=100000
+SAVEHIST=100000
+setopt append_history inc_append_history share_history
+setopt hist_ignore_dups hist_ignore_space hist_reduce_blanks
+
+# --- поведение ---
+setopt auto_cd interactive_comments no_beep
+autoload -Uz compinit && compinit
+
+# --- vi-режим, курсор меняет форму по режиму ---
+bindkey -v
+KEYTIMEOUT=1
+_cursor_shape() { [[ $KEYMAP == vicmd ]] && printf '\e[2 q' || printf '\e[6 q'; }
+zle-keymap-select() { _cursor_shape }
+zle-line-init() { _cursor_shape }
+zle -N zle-keymap-select
+zle -N zle-line-init
+bindkey '^R' history-incremental-search-backward
+
+# --- mise и CLI-инструменты ---
+if command -v mise >/dev/null || [[ -x ~/.local/bin/mise ]]; then
+  eval "$(~/.local/bin/mise activate zsh)"
+fi
+(( $+commands[starship] )) && eval "$(starship init zsh)"
+(( $+commands[zoxide] ))   && eval "$(zoxide init zsh)"
+(( $+commands[fzf] ))      && source <(fzf --zsh)
+
+# --- плагины из apt (подсветка — последней) ---
+[[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && \
+  source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+[[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && \
+  source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+# --- отличия машины ---
+[[ -r ~/.zshrc.host ]] && source ~/.zshrc.host

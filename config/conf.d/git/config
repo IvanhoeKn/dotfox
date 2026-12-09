@@ -1,0 +1,15 @@
+# ~/.config/git/config — симлинк из dotfiles (config/conf.d/git/config).
+[user]
+	name = ivanhoe_fx
+	email = 43515140+IvanhoeKn@users.noreply.github.com
+[init]
+	defaultBranch = master
+[pull]
+	ff = only
+[push]
+	autoSetupRemote = true
+
+# Работы: свой файл на каждый слой работы (кодовые имена — проекты OpenJDK).
+# Файла нет на машине без этого слоя — git молча пропускает include.
+[includeIf "gitdir:~/work/valhalla/"]
+	path = ~/.config/git/valhalla.inc

@@ -1,0 +1,5 @@
+# CLI-инструменты для любой машины. Версии — в config/mise.lock (mise lock --global).
+[tools]
+starship = "latest"
+zoxide = "latest"
+fzf = "latest"
