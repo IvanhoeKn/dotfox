@@ -16,7 +16,7 @@
 - Флоу каждой задачи: правка на `ren` → коммит → `git publish` → `ssh segfault 'cd ~/work/dotfiles && git pull --ff-only'` → `make check` → вывод показать Сёме, если меняются пакеты/источники/сервисы → `make install` → проверка.
 - `git push … master` и force push не писать никогда (правило Hermes), только `git publish`.
 - Shell-команды без `| sh` и `| bash` (правило Hermes): скачать в файл, потом `sh файл`.
-- Сеть `segfault` не трогать: никакого NetworkManager, `ifupdown`, ядра. После каждого `make install` — `ip -br a` показывает `wlx202351b41f82` с `192.168.0.112/24`.
+- Сеть `segfault` не трогать: никакого NetworkManager, `ifupdown`, ядра. После каждого `make install` — `ip -br a` показывает `wlx202351b41f82` с `192.168.0.111/24`.
 - Названия контор, домены, хосты GitLab, почта с работы — не в git. Слой работы — `valhalla`.
 - mise: `min_version = { hard = "2026.11.15" }`; ставим `MISE_VERSION=v2026.12.6`.
 - Ключ OBS DankLinux: `20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115`. Ключ Noctalia — из `nickh-archive-keyring` (отпечаток снять при задаче 5 и вписать).
