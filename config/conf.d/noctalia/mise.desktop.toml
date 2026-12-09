@@ -9,8 +9,8 @@
 mode = "0755"
 phase = "pre-packages"
 
-[bootstrap.files."/etc/apt/keyrings/nickh-archive-keyring.gpg"]
-source = "nickh-archive-keyring.gpg"
+[bootstrap.files."/etc/apt/keyrings/nickh-archive-keyring.asc"]
+source = "nickh-archive-keyring.asc"
 owner = "root"
 group = "root"
 mode = "0644"
@@ -20,7 +20,7 @@ phase = "pre-packages"
 content = """Types: deb
 URIs: https://pkg.noctalia.dev/deb/
 Suites: trixie/
-Signed-By: /etc/apt/keyrings/nickh-archive-keyring.gpg
+Signed-By: /etc/apt/keyrings/nickh-archive-keyring.asc
 """
 owner = "root"
 group = "root"
