@@ -605,7 +605,7 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Детали 1Password: Environments, service account для серверных агентов.
 - [ ] mise на ВМ: папка conf.d без `mise.toml`; что пишет `--save-env`; `mise config ls` изнутри репо (раздел 2.3).
 - [x] Vivobook: железо собрано (`docs/hardware/vivobook.md`) — Wi-Fi MT7902 → ядро и `firmware-mediatek` из backports.
-- [ ] Vivobook перед установкой: Secure Boot, Fast Startup, ESP — на месте (BitLocker выключен, под Debian 256 ГБ); разрешение экрана (1080p или 2.8K) — `niri msg outputs`; USB-Ethernet или USB-модем для установки.
+- [ ] Vivobook перед установкой: Secure Boot, Fast Startup, ESP — на месте (BitLocker выключен, под Debian 179,8 ГБ неразмечено); разрешение экрана (1080p или 2.8K) — `niri msg outputs`; USB-Ethernet или USB-модем для установки.
 - [ ] Кабель USB-C → DisplayPort, монитор в левый Thunderbolt рабочего ноута.
 - [ ] NVIDIA под niri засыпает (`/sys/bus/pci/devices/0000:01:00.0/power/runtime_status` = `suspended`); работает профиль VRAM; сон/пробуждение.
 - [ ] Мониторы: строки из `niri msg outputs` в `monitors.kdl`; крышка закрыта + экраны погашены по простою → ноутбук не засыпает; X11-приложения при мониторе над/под ноутбуком.
