@@ -1,0 +1,21 @@
+# niri — из OBS-репозитория DankLinux (в Debian его нет), docs/plan.md раздел 3.
+[bootstrap.apt.sources.danklinux]
+uris = "https://download.opensuse.org/repositories/home:/AvengeMedia:/danklinux/Debian_13/"
+suites = "/"
+key = "https://download.opensuse.org/repositories/home:AvengeMedia:danklinux/Debian_13/Release.key"
+fingerprint = "20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115"   # ключ до 2028-01
+
+[bootstrap.packages]
+"apt:niri" = "latest"
+"apt:xwayland-satellite" = "latest"
+# Портал только GTK (выбор файлов и т. п.). Портал GNOME (показ экрана) тянет 224 пакета
+# с Nautilus — отложен, ❓ в docs/plan.md.
+"apt:xdg-desktop-portal-gtk" = "latest"
+# скриншоты и буфер обмена
+"apt:grim" = "latest"
+"apt:slurp" = "latest"
+"apt:wl-clipboard" = "latest"
+
+[dotfiles]
+"~/.config/niri/config.kdl" = "config.kdl"
+"~/.config/niri/monitors.kdl" = "monitors.kdl"

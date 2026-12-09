@@ -1,0 +1,9 @@
+# ~/.config/ghostty/config — симлинк из dotfiles (config/conf.d/ghostty/config).
+font-family = JetBrains Mono
+font-size = 12
+window-decoration = false
+window-padding-x = 8
+window-padding-y = 6
+# цвета — из темы Noctalia (её шаблон пишет свой файл), отличия машины — host
+config-file = ?noctalia
+config-file = ?host

@@ -1,0 +1,7 @@
+// ~/.config/niri/host.kdl на Vivobook (segfault): OLED 15,6" 2880×1620.
+// Режим и масштаб уточнить по `niri msg outputs` и скриншоту.
+output "eDP-1" {
+    mode "2880x1620"
+    scale 1.75
+    position x=0 y=0
+}

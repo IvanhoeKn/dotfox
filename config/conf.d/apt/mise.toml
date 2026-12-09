@@ -1,0 +1,10 @@
+# apt на любой машине: без Recommends. Всё нужное перечислено в репо явно, а Recommends тянут
+# лишнее: niri → портал GNOME + Nautilus (~760 пакетов). Откат — удалить файл.
+[bootstrap.files."/etc/apt/apt.conf.d/90-dotfiles-no-recommends"]
+content = """// dotfiles (config/conf.d/apt/mise.toml): не ставить Recommends автоматически
+APT::Install-Recommends "false";
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"

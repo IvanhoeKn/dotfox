@@ -1,0 +1,3 @@
+# Vivobook: свой экран для niri.
+[dotfiles]
+"~/.config/niri/host.kdl" = "vivobook.kdl"

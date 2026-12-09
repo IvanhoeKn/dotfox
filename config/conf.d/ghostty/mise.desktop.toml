@@ -1,0 +1,6 @@
+# Ghostty — из OBS DankLinux (источник объявлен в conf.d/niri/mise.desktop.toml).
+[bootstrap.packages]
+"apt:ghostty" = "latest"
+
+[dotfiles]
+"~/.config/ghostty/config" = "config"
