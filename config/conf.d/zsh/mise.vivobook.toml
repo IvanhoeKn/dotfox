@@ -1,0 +1,3 @@
+# Vivobook (segfault): пользователь loom, login shell — zsh (usermod через sudo, без пароля).
+[bootstrap.users.loom]
+shell = "/usr/bin/zsh"

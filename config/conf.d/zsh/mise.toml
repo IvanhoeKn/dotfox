@@ -4,8 +4,8 @@
 "apt:zsh-autosuggestions" = "latest"
 "apt:zsh-syntax-highlighting" = "latest"
 
-[bootstrap.user]
-login_shell = "zsh"
+# Login shell ставится в mise.<машина>.toml через [bootstrap.users.<имя>]: [bootstrap.user]
+# делает `chsh`, а он на Debian спрашивает пароль (PAM) даже при sudo без пароля.
 
 # ~/.zshrc целиком наш (симлинк), активацию mise он делает сам;
 # в ~/.zprofile mise пишет свой блок с шимами — для программ, которые читают только login-профиль.
