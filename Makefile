@@ -43,7 +43,7 @@ mise:
 	@if [ ! -x $(MISE) ]; then \
 		sudo apt-get install -y curl gpg && \
 		tmp=$$(mktemp) && curl -fsSL https://mise.run -o $$tmp && \
-		MISE_VERSION=$(MISE_VERSION) sh $$tmp && rm -f $$tmp; \
+		MISE_VERSION=$(MISE_VERSION) MISE_INSTALL_FROM_GITHUB=1 sh $$tmp && rm -f $$tmp; \
 	fi
 	@$(MISE) --version
 
