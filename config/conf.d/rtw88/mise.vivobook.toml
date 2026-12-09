@@ -3,9 +3,13 @@
 # роутер выкидывает донгл (deauth reason 7) раз в минуту, связь пропадает (2026-12-09).
 # Отключаем: глубокий LPS — параметром модуля (после переподключения донгла / перезагрузки),
 # power_save — сразу и при каждом ifup (хук /etc/network/if-up.d).
+# Главное: прошивка v27.2 из trixie (firmware-realtek 20250410) и с выключенным LPS даёт обрывы
+# раз в ~90 с; лечится прошивкой v30.20 (github.com/lwfinger/rtw88/issues/402) — она в
+# trixie-backports. Новая прошивка подхватится после перезагрузки или переподключения донгла.
 # Убрать слой, когда переедем на встроенный Wi-Fi.
 [bootstrap.packages]
 "apt:iw" = "latest"
+"apt:firmware-realtek" = "20260916-1~bpo13+1"   # trixie-backports, прошивка rtw8822b v30.20
 
 [bootstrap.files."/etc/modprobe.d/rtw88-no-lps.conf"]
 content = """# dotfiles (config/conf.d/rtw88/mise.vivobook.toml): без глубокого энергосбережения Wi-Fi

@@ -16,3 +16,18 @@ phase = "pre-packages"
 # прежнее имя файла (до 2026-12-09)
 [bootstrap.files."/etc/apt/apt.conf.d/90-dotfiles-no-recommends"]
 state = "absent"
+
+# trixie-backports — на всех машинах; сам по себе ничего не ставит (NotAutomatic, приоритет 100).
+# Пакеты оттуда берём только точечно, пином версии в слое (rtw88, позже ядро/firmware-mediatek).
+[bootstrap.files."/etc/apt/sources.list.d/debian-backports.sources"]
+content = """# dotfiles (config/conf.d/apt/mise.toml)
+Types: deb
+URIs: http://deb.debian.org/debian/
+Suites: trixie-backports
+Components: main non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"
