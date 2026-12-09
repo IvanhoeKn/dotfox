@@ -1,10 +1,36 @@
 # Noctalia v5 — бар, лаунчер, уведомления, блокировка, polkit (docs/plan.md, раздел 3).
-# Репозиторий pkg.noctalia.dev (Nick Hastings), ключ до 2027-06 — продлить, когда истечёт.
-[bootstrap.apt.sources.noctalia]
-uris = "https://pkg.noctalia.dev/deb/"
-suites = "trixie/"
-key = "https://pkg.noctalia.dev/deb/nickh-archive-keyring.gpg"
-fingerprint = "C2A7 E07F B3D7 46BD F2A2 45CD 683B 67D7 BC99 A9B7"
+# Репозиторий pkg.noctalia.dev (Nick Hastings). Ключ C2A7 E07F B3D7 46BD F2A2 45CD 683B 67D7 BC99 A9B7
+# (из официального nickh-archive-keyring.deb), действует до 2027-06 — продлить, когда истечёт.
+#
+# Источник пишем сами, а не через [bootstrap.apt.sources]: mise 2026.12.6 сохраняет из этого ключа
+# только пакет публичного ключа без user ID и самоподписи, и apt (sqv) отвергает подпись репо
+# («Signing key … is not bound»).
+[bootstrap.directories."/etc/apt/keyrings"]
+mode = "0755"
+phase = "pre-packages"
+
+[bootstrap.files."/etc/apt/keyrings/nickh-archive-keyring.gpg"]
+source = "nickh-archive-keyring.gpg"
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"
+
+[bootstrap.files."/etc/apt/sources.list.d/noctalia.sources"]
+content = """Types: deb
+URIs: https://pkg.noctalia.dev/deb/
+Suites: trixie/
+Signed-By: /etc/apt/keyrings/nickh-archive-keyring.gpg
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"
+
+# источник, который раньше сгенерировал mise (с обрезанным ключом)
+[bootstrap.files."/etc/apt/sources.list.d/mise-noctalia.sources"]
+state = "absent"
+phase = "pre-packages"
 
 [bootstrap.packages]
 "apt:noctalia" = "latest"
