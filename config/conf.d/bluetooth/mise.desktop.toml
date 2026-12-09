@@ -3,5 +3,5 @@
 "apt:bluez" = "latest"
 
 [bootstrap.services.bluetooth]
-state = "started"
+state = "running"
 enabled = true
