@@ -1,10 +1,18 @@
 # apt на любой машине: без Recommends. Всё нужное перечислено в репо явно, а Recommends тянут
 # лишнее: niri → портал GNOME + Nautilus (~760 пакетов). Откат — удалить файл.
-[bootstrap.files."/etc/apt/apt.conf.d/90-dotfiles-no-recommends"]
-content = """// dotfiles (config/conf.d/apt/mise.toml): не ставить Recommends автоматически
+[bootstrap.files."/etc/apt/apt.conf.d/90-dotfiles"]
+content = """// dotfiles (config/conf.d/apt/mise.toml)
+// не ставить Recommends автоматически
 APT::Install-Recommends "false";
+// повторять обрыв загрузки (докачка с места обрыва): провайдер рвёт долгие соединения
+// с частью зарубежных серверов (packages.mozilla.org, 2026-12-09)
+Acquire::Retries "10";
 """
 owner = "root"
 group = "root"
 mode = "0644"
 phase = "pre-packages"
+
+# прежнее имя файла (до 2026-12-09)
+[bootstrap.files."/etc/apt/apt.conf.d/90-dotfiles-no-recommends"]
+state = "absent"
