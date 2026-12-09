@@ -17,7 +17,8 @@
   конфиги общие.
 - **Всё воспроизводимо из одного git-репозитория dotfiles**: на чистой системе ставим mise, затем
   `mise bootstrap`, и получаем все пакеты, репозитории, инструменты и конфиги.
-- Сначала обкатываем на ВМ, потом ставим на ноутбук.
+- Обкатываем на Vivobook (`segfault`): он уже стоит с чистым Debian 13 и служит первой машиной
+  для обкатки вместо ВМ. Потом ставим на рабочий ноутбук.
 
 ## 1. Сводная таблица решений
 
@@ -215,9 +216,23 @@ make secrets
 
 | Машина | Железо | Роль |
 |---|---|---|
-| `work-laptop` | ASUS ROG Zephyrus M16 GU604VI: i9-13900H, 32 ГБ, Iris Xe + **RTX 4070 Laptop**, 16" 2560×1600 240 Гц + внешний 27" 1440p 144 Гц на NVIDIA → [`docs/hardware/work-laptop.md`](hardware/work-laptop.md) | **первая машина для обкатки**, dual boot с Windows 11, ~160–200 ГБ под Debian |
-| `vivobook` | ASUS Vivobook 15 OLED X1505VA: i5-13500H, 16 ГБ, Iris Xe, 15,6" OLED, **Wi-Fi/BT MediaTek MT7902** → [`docs/hardware/vivobook.md`](hardware/vivobook.md) | основной ноутбук, после обкатки; работа тоже |
-| `vm` (позже) | ВМ для обкатки | тот же десктоп без железа |
+| `work-laptop` | ASUS ROG Zephyrus M16 GU604VI: i9-13900H, 32 ГБ, Iris Xe + **RTX 4070 Laptop**, 16" 2560×1600 240 Гц + внешний 27" 1440p 144 Гц на NVIDIA → [`docs/hardware/work-laptop.md`](hardware/work-laptop.md) | dual boot с Windows 11, ~160–200 ГБ под Debian; ставим после обкатки на Vivobook |
+| `vivobook` | ASUS Vivobook 15 OLED X1505VA: i5-13500H, 16 ГБ, Iris Xe, 15,6" OLED, **Wi-Fi/BT MediaTek MT7902** → [`docs/hardware/vivobook.md`](hardware/vivobook.md) | **первая машина для обкатки** (hostname `segfault`, пользователь `loom`), потом основной ноутбук; работа тоже |
+| `vm` (если понадобится) | ВМ для обкатки | тот же десктоп без железа |
+
+**Как агент ставит на машины** (с 2026-12-09, проверено на `segfault`). Руками на машине ничего
+не правим, кроме разовой первичной настройки:
+
+1. Агент на `ren` правит конфиг в `~/work/dotfiles`, коммитит, пушит в `github.com/IvanhoeKn/dotfox`.
+2. Заходит на машину по SSH (`ssh segfault`, ключ `~/.ssh/id_ed25519_loom`):
+   `cd ~/work/dotfiles && git pull`, затем `mise bootstrap --dry-run` и показывает, что изменится.
+3. Применяет через `make`, проверяет результат и рассказывает.
+
+Первичная настройка машины (один раз): ключ `ren` в `~/.ssh/authorized_keys` через
+`ssh-copy-id` с паролем пользователя, `from="<адрес ren, как его видит машина>"`,
+`/etc/sudoers.d/90-<пользователь>` с `NOPASSWD: ALL` (ключ `ren` = root на машине; снять доступ —
+удалить файл), `git` и `make`, клон по https в `~/work/dotfiles`. Секреты в git не попадают,
+пароли агент не вводит.
 
 ---
 
@@ -611,13 +626,17 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Мониторы: строки из `niri msg outputs` в `monitors.kdl`; крышка закрыта + экраны погашены по простою → ноутбук не засыпает; X11-приложения при мониторе над/под ноутбуком.
 - [ ] Питание: `powerprofilesctl`, `platform_profile`, лимит 80 % держится после перезагрузки и сна, ватты в простое (ориентир 13–16 Вт), расход за ночь в s2idle.
 - [ ] Прошивки: `isenkram-autoinstall-firmware -l` пусто, `journalctl -k | grep -i firmware` без ошибок; звук — `sof-audio-pci-intel-tgl` или `snd_hda_intel`.
-- [ ] Перед первым push на GitHub: личная git-идентичность в репо и переписать авторов коммитов.
+- [x] Перед первым push на GitHub: личная git-идентичность в репо и переписать авторов коммитов (2026-12-09: все коммиты от `ivanhoe_fx <…@users.noreply.github.com>`).
+- [ ] Доступ `ren` → `segfault` вне дома: домашний NetBird вторым экземпляром в netstack на
+  `segfault` и на `ren` (на `ren` основной NetBird рабочий, его не трогаем). Сейчас — только дома (`docs/hardware/vivobook.md`, «Доступ с `ren`»).
 
 ## 9. Следующие шаги
 
 1. Скелет по разделу 2: `Makefile`, `config/` (`miserc.toml`, `config.toml`), первые папки
-   `conf.d/` (zsh, cli, git, niri, noctalia, ghostty), набор `vm` для обкатки.
-2. Прогнать `make install MACHINE=vm` на Debian-ВМ, закрыть ❓ из раздела 2.3, исправить ошибки.
+   `conf.d/` (zsh, cli, git, niri, noctalia, ghostty) и слой `vivobook`: ядро и
+   `firmware-mediatek` из trixie-backports, чтобы заработал встроенный Wi-Fi и можно было вынуть донгл.
+2. Прогнать `make install MACHINE=vivobook` на `segfault` по флоу из раздела 2, закрыть ❓ из
+   раздела 2.3, исправить ошибки.
 3. Добавить сеть: NetBird (два экземпляра), выбранный маршрутизатор + конфиг, AmneziaVPN.
-4. Установить на ноутбук.
+4. Установить на рабочий ноутбук.
 5. Серверная часть: LazyVim, Java, агенты, herdr/tmux, atuin sync.
