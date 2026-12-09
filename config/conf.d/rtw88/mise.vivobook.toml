@@ -1,0 +1,29 @@
+# USB Wi-Fi донгл TP-Link Archer T3U Nano (rtw_8822bu) на Vivobook, пока не работает встроенный MT7902.
+# Энергосбережение Wi-Fi (LPS) у rtw88 на USB ломается: «firmware failed to leave lps state»,
+# роутер выкидывает донгл (deauth reason 7) раз в минуту, связь пропадает (2026-12-09).
+# Отключаем: глубокий LPS — параметром модуля (после переподключения донгла / перезагрузки),
+# power_save — сразу и при каждом появлении интерфейса (udev).
+# Убрать слой, когда переедем на встроенный Wi-Fi.
+[bootstrap.packages]
+"apt:iw" = "latest"
+
+[bootstrap.files."/etc/modprobe.d/rtw88-no-lps.conf"]
+content = """# dotfiles (config/conf.d/rtw88/mise.vivobook.toml): без глубокого энергосбережения Wi-Fi
+options rtw88_core disable_lps_deep=y
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+
+[bootstrap.files."/etc/udev/rules.d/70-wifi-no-powersave.rules"]
+content = """# dotfiles (config/conf.d/rtw88/mise.vivobook.toml): power_save off для USB Wi-Fi rtw88
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlx*", RUN+="/usr/sbin/iw dev %k set power_save off"
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+
+# Сразу, без переподключения (идемпотентно).
+[bootstrap.hooks.post-packages]
+description = "rtw88: выключить power_save на USB Wi-Fi"
+run = "for d in /sys/class/net/wlx*; do [ -e \"$d\" ] && sudo /usr/sbin/iw dev \"${d##*/}\" set power_save off; done; true"
