@@ -2,7 +2,7 @@
 # Энергосбережение Wi-Fi (LPS) у rtw88 на USB ломается: «firmware failed to leave lps state»,
 # роутер выкидывает донгл (deauth reason 7) раз в минуту, связь пропадает (2026-12-09).
 # Отключаем: глубокий LPS — параметром модуля (после переподключения донгла / перезагрузки),
-# power_save — сразу и при каждом появлении интерфейса (udev).
+# power_save — сразу и при каждом ifup (хук /etc/network/if-up.d).
 # Убрать слой, когда переедем на встроенный Wi-Fi.
 [bootstrap.packages]
 "apt:iw" = "latest"
@@ -15,13 +15,20 @@ owner = "root"
 group = "root"
 mode = "0644"
 
+# Правило udev не годится: интерфейс появляется как wlan0 и потом переименовывается в wlx*.
 [bootstrap.files."/etc/udev/rules.d/70-wifi-no-powersave.rules"]
-content = """# dotfiles (config/conf.d/rtw88/mise.vivobook.toml): power_save off для USB Wi-Fi rtw88
-ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlx*", RUN+="/usr/sbin/iw dev %k set power_save off"
+state = "absent"
+
+# Хук ifupdown: срабатывает при каждом ifup (загрузка, переподключение донгла).
+[bootstrap.files."/etc/network/if-up.d/wifi-no-powersave"]
+content = """#!/bin/sh
+# dotfiles (config/conf.d/rtw88/mise.vivobook.toml): power_save off для USB Wi-Fi
+case "$IFACE" in wlx*) /usr/sbin/iw dev "$IFACE" set power_save off ;; esac
+exit 0
 """
 owner = "root"
 group = "root"
-mode = "0644"
+mode = "0755"
 
 # Сразу, без переподключения (идемпотентно).
 [bootstrap.hooks.post-packages]
