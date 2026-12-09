@@ -9,6 +9,11 @@ miserc.local.toml
 *.pem
 secrets/
 
+*.local.lock
+
+# рабочие файлы агентов (журнал исполнения планов)
+.superpowers/
+
 # мусор
 *.swp
 *~

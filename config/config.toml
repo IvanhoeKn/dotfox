@@ -1,0 +1,8 @@
+# Глобальный конфиг mise: грузится на любой машине (ноутбук, ВМ, сервер).
+# Программы — в conf.d/<программа>/, графика — только в файлах mise.desktop.toml.
+min_version = { hard = "2026.11.15" }
+
+[bootstrap.packages]
+"apt:curl" = "latest"
+"apt:gpg" = "latest"
+"apt:intel-microcode" = "latest"

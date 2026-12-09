@@ -1,0 +1,14 @@
+# Читается до всех конфигов mise. Здесь описано, из каких слоёв состоит каждая машина.
+# Ключа `env` здесь нет: машина выбирает свой набор в miserc.local.toml (не в git),
+# его пишет `make install MACHINE=…` (mise bootstrap -E <набор> --save-env).
+auto_env = false   # не грузить config.linux.toml сами (дефолт сменится в 2027.6.0)
+env_conf_d = true  # дефолт с 2027.8.10
+
+[env_sets]
+# от общего к частному, машина последней (при совпадении ключей побеждает слой правее).
+# valhalla — слой работы (кодовые имена работ — проекты OpenJDK, docs/plan.md раздел 2).
+vivobook    = ["desktop", "asus", "intel-gpu", "valhalla", "vivobook"]
+work-laptop = ["desktop", "asus", "intel-gpu", "nvidia", "valhalla", "work-laptop"]
+# на будущее:
+# vm        = ["desktop", "vm"]
+# server    = ["server"]
