@@ -1,0 +1,35 @@
+# ~/.config/noctalia/config.toml — симлинк из dotfiles (config/conf.d/noctalia/config.toml).
+# База. Правки из GUI Noctalia живут в ~/.local/state/noctalia/settings.toml и побеждают эту базу;
+# удачные переносим сюда руками. Проверка: `noctalia config validate`.
+
+[theme]
+mode = "dark"
+source = "wallpaper"          # Material You от обоев
+wallpaper_scheme = "m3-tonal-spot"
+
+[theme.templates]
+# Шаблоны для других программ пока выключены: часть из них дописывает include в конфиг
+# программы, а у нас эти конфиги — симлинки в репо. Включать по одному, проверив, куда пишет.
+enable_builtin_templates = false
+
+[bar.default]
+position = "top"
+start  = ["launcher", "workspaces"]
+center = ["clock"]
+# network нет: виджет работает через NetworkManager, а он пока не стоит (❓ в docs/plan.md)
+end    = ["tray", "notifications", "keyboard_layout", "volume", "brightness", "power_profile", "battery", "control-center", "session"]
+
+[lockscreen]
+enabled = true
+lock_before_suspend = true
+
+# Простой: блокировка и гашение экрана, без сна — пока сеть на USB-донгле (спека, раздел 6).
+[idle.behavior.lock]
+timeout = 600
+action = "lock"
+enabled = true
+
+[idle.behavior.screen-off]
+timeout = 660
+action = "screen_off"
+enabled = true

@@ -1,0 +1,16 @@
+# Noctalia v5 — бар, лаунчер, уведомления, блокировка, polkit (docs/plan.md, раздел 3).
+# Репозиторий pkg.noctalia.dev (Nick Hastings), ключ до 2027-06 — продлить, когда истечёт.
+[bootstrap.apt.sources.noctalia]
+uris = "https://pkg.noctalia.dev/deb/"
+suites = "trixie/"
+key = "https://pkg.noctalia.dev/deb/nickh-archive-keyring.gpg"
+fingerprint = "C2A7 E07F B3D7 46BD F2A2 45CD 683B 67D7 BC99 A9B7"
+
+[bootstrap.packages]
+"apt:noctalia" = "latest"
+"apt:sound-theme-freedesktop" = "latest"   # звуки уведомлений (Recommends noctalia)
+
+# Свой конфиг — база (симлинк в репо). Правки из настроек Noctalia пишет в
+# ~/.local/state/noctalia/settings.toml (поверх базы, в git не попадает).
+[dotfiles]
+"~/.config/noctalia/config.toml" = "config.toml"
