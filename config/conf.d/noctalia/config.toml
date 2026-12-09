@@ -19,6 +19,7 @@ alpha = 0.35
 
 # Выпадающие панели: слегка прозрачные (под ними блюр niri), тонкая линия по краю.
 [shell.panel]
+open_near_click_control_center = true   # панели сети/BT/звука открываются под нажатым значком
 transparency_mode = "soft"
 borders = true
 border_width = 1.0
@@ -35,23 +36,42 @@ builtin_ids = ["ghostty", "gtk3", "gtk4"]
 
 [bar.default]
 position = "top"
-# Плоская полоса во всю ширину, без скруглений и «пилюль», полупрозрачная с блюром.
+# «Остров» по центру (вариант A, ~/yt-notes/gallery/bars): плавает, ~60% ширины, тонкая линия,
+# полупрозрачный с блюром niri. Только то, чем пользуются каждый день; пустое прячется само.
 thickness = 30
-margin_ends = 0
-margin_edge = 0
-radius = 0
+margin_ends = "20%"
+margin_edge = 6
+radius = 10
 concave_edge_corners = false
-background_opacity = 0.8
+background_opacity = 0.72
 compositor_blur = true
-shadow = false
-border_width = 0.0
-padding = 10
-widget_spacing = 4
+border = "outline_variant"
+border_width = 1.0
+shadow = true
+padding = 12
+widget_spacing = 6
 capsule = false
-start  = ["launcher", "workspaces"]
+start  = ["workspaces"]
 center = ["clock"]
-# network нет: виджет работает через NetworkManager, а он пока не стоит (❓ в docs/plan.md)
-end    = ["tray", "notifications", "keyboard_layout", "volume", "brightness", "power_profile", "battery", "control-center", "session"]
+# network — через NetworkManager, bluetooth — через BlueZ: на segfault появятся после перехода на
+# встроенный Wi-Fi/BT (ядро из backports) и NetworkManager; до тех пор показывают «нет связи».
+end    = ["tray", "network", "bluetooth", "keyboard_layout", "volume", "battery", "control-center"]
+
+[widget.clock]
+format = "{:%a %d %b   %H:%M}"
+
+# Сеть и Bluetooth: статус значком, имя сети/устройства — при наведении; клик открывает список
+# сетей/устройств с переключателем прямо под значком (open_near_click_control_center ниже).
+[widget.network]
+peek = true
+vpn_status = "both"           # щит VPN рядом со значком сети
+
+[widget.bluetooth]
+peek = true                   # правый клик — вкл/выкл адаптер
+
+# Центр управления — нейтральный значок вместо совы-логотипа Noctalia.
+[widget.control-center]
+glyph = "adjustments-horizontal"
 
 [lockscreen]
 enabled = true
