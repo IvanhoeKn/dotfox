@@ -380,6 +380,10 @@ binds {
     Mod+S hotkey-overlay-title="Control Center: Noctalia" { spawn-sh "noctalia msg panel-toggle control-center"; }
     Mod+Shift+Comma hotkey-overlay-title="Settings: Noctalia" { spawn-sh "noctalia msg settings-toggle"; }
     Super+Alt+L hotkey-overlay-title="Lock the Screen: Noctalia" { spawn-sh "noctalia msg session lock"; }
+    // dotfiles: заготовки режима «Фокус» (docs/backlog.md п. 41–42): спрятать/показать бар —
+    // окна занимают его место; «Не беспокоить» — уведомления копятся молча.
+    Mod+B hotkey-overlay-title="Hide/Show Bar: Noctalia" { spawn-sh "noctalia msg bar-toggle"; }
+    Mod+N hotkey-overlay-title="Do Not Disturb: Noctalia" { spawn-sh "noctalia msg notification-dnd-toggle"; }
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
     // Note: the entire command goes as a single argument. It's passed verbatim to `sh -c`.
