@@ -37,6 +37,9 @@ from typing import NamedTuple
 STATE_DIR = "/run/netguard"
 STATE_JSON = f"{STATE_DIR}/state.json"
 EXCLUDE_TXT = f"{STATE_DIR}/exclude-cidr.txt"     # rule-provider netguard-exclude в mihomo (route-exclude-address-set)
+# правила-списки mihomo: сети NetBird → их выходы (вместо вписанных 100.64.0.0/10 и т. п.)
+ROUTE_TXT = {"netbird-home-cidr": f"{STATE_DIR}/netbird-home-cidr.txt", "netbird-work-cidr": f"{STATE_DIR}/netbird-work-cidr.txt"}
+NETBIRD_TOML = "/etc/netguard/netbird.toml"
 DAEMON_JSON = "/etc/docker/daemon.json"
 MIHOMO_CONF = "/etc/mihomo/dotfiles.yaml"
 MIHOMO_SECRET = "/etc/mihomo/secret.env"
@@ -85,6 +88,8 @@ class Sets(NamedTuple):
     lan4: list
     lan6: list
     tun_exclude: list
+    home: list = []         # сети домашнего NetBird → правило-список netbird-home-cidr → выход netbird-home (SOCKS)
+    work: list = []         # сети рабочего NetBird → netbird-work-cidr → work-wt0
 
 
 def _skip(dev):
@@ -175,6 +180,21 @@ def secret_elements(provider, dns):
     return out
 
 
+def netbird_home_element(st, iid="home"):
+    """NetBird в netstack (домашний): интерфейса нет, сеть — из `netbird status --json` (адрес/префикс + маршруты)."""
+    if not st or st.get("daemonStatus") != "Connected" or st.get("usesKernelInterface"):
+        return None
+    nets = []
+    for v in [st.get("netbirdIp")] + list(st.get("networks") or []):
+        try:
+            n = ipaddress.ip_interface(v).network
+        except (ValueError, TypeError):
+            continue
+        if n.prefixlen and n not in nets:
+            nets.append(n)
+    return Element(f"netbird:{iid}", "netbird-home", RANK["netbird-home"], nets) if nets else None
+
+
 def _loser(x, y):
     """(победитель, проигравший) по старшинству; Docker всегда уступает; равенство — по id."""
     if x.kind == "docker":
@@ -213,7 +233,7 @@ def _collapse(nets, version):
 def render_sets(elements, conflicts):
     """Наборы для kill switch и исключений TUN. Выключенные сети (cidr конфликта) не попадают никуда."""
     off = {(c.disabled, c.cidr) for c in conflicts if c.disabled}
-    lan, exclude = [], []
+    lan, exclude, home, work = [], [], [], []
     for e in elements:
         nets = [n for n in e.nets if (e.id, str(n)) not in off]
         if e.kind in ("uplink", "docker"):
@@ -221,8 +241,12 @@ def render_sets(elements, conflicts):
             exclude += nets
         elif e.kind == "netbird":
             exclude += nets
+            work += nets
+        elif e.kind == "netbird-home":
+            home += nets
     v4 = _collapse(exclude, 4)
-    return Sets(lan4=_collapse(lan, 4), lan6=_collapse(lan, 6), tun_exclude=v4)
+    return Sets(lan4=_collapse(lan, 4), lan6=_collapse(lan, 6), tun_exclude=v4,
+                home=_collapse(home, 4) + _collapse(home, 6), work=_collapse(work, 4) + _collapse(work, 6))
 
 
 def render_nft(sets):
@@ -419,9 +443,30 @@ def _json_file(path):
         return None
 
 
+def netstack_elements():
+    """Экземпляры NetBird без интерфейса (netstack) из /etc/netguard/netbird.toml — по их статусу."""
+    try:
+        import tomllib
+        with open(NETBIRD_TOML, "rb") as f:
+            inst = tomllib.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for iid, sec in inst.items():
+        try:
+            r = subprocess.run(["netbird", "status", "--json", "--daemon-addr", sec["socket"]],
+                               capture_output=True, text=True, timeout=10)
+            e = netbird_home_element(json.loads(r.stdout), iid)
+        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+            e = None
+        if e:
+            out.append(e)
+    return out
+
+
 def snapshot():
     routes = _ip_json("-4", "route", "show", "table", "all") + _ip_json("-6", "route", "show", "table", "all")
-    els = collect_live(routes, _ip_json("addr"), docker_pool()) + \
+    els = collect_live(routes, _ip_json("addr"), docker_pool()) + netstack_elements() + \
         secret_elements(_json_file(VPN_PROVIDER), _json_file(DNS_JSON))
     cs = find_conflicts(els)
     return els, cs, render_sets(els, cs)
@@ -455,16 +500,16 @@ def _mihomo_api():
     return (m.group(1), s.group(1).strip()) if m and s else None
 
 
-def refresh_mihomo():
+def refresh_mihomo(provider=PROVIDER):
     api = _mihomo_api()
     if api is None or subprocess.run(["systemctl", "is-active", "-q", "mihomo"]).returncode != 0:
         return
-    req = urllib.request.Request(f"http://{api[0]}/providers/rules/{PROVIDER}", method="PUT",
+    req = urllib.request.Request(f"http://{api[0]}/providers/rules/{provider}", method="PUT",
                                  headers={"Authorization": f"Bearer {api[1]}"})
     try:
         urllib.request.urlopen(req, timeout=3).close()
     except OSError as e:
-        print(f"netguard: mihomo не перечитал {PROVIDER}: {e}", file=sys.stderr)
+        print(f"netguard: mihomo не перечитал {provider}: {e}", file=sys.stderr)
 
 
 def apply_nft(sets):
@@ -784,6 +829,10 @@ def cmd_sync():
     apply_nft(sets)
     if _write(EXCLUDE_TXT, "".join(f"{n}\n" for n in sets.tun_exclude)):
         refresh_mihomo()
+    for name, nets in (("netbird-home-cidr", sets.home), ("netbird-work-cidr", sets.work)):
+        if _write(ROUTE_TXT[name], "".join(f"{n}\n" for n in nets)):
+            refresh_mihomo(name)
+    _LAST_NETSTACK[:] = [str(n) for e in els if e.kind == "netbird-home" for n in e.nets]
     old = None
     try:
         with open(STATE_JSON, encoding="utf-8") as f:
@@ -811,6 +860,7 @@ def cmd_check():
 
 
 _LAST_CONFLICTS = []
+_LAST_NETSTACK = []      # сети NetBird в netstack на момент sync: их изменения ip monitor не видит
 
 
 def cmd_watch():
@@ -833,6 +883,8 @@ def cmd_watch():
             next_status = 0.0
         if time.monotonic() >= next_status:
             next_status = time.monotonic() + STATUS_EVERY
+            if [str(n) for e in netstack_elements() for n in e.nets] != _LAST_NETSTACK:
+                cmd_sync()      # вошли/вышли в домашний NetBird — его сеть в правила mihomo и реестр
             try:
                 sw.write(list(_LAST_CONFLICTS))
             except Exception as e:      # состояние щита не должно ронять реестр

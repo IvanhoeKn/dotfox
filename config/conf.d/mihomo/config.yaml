@@ -176,6 +176,18 @@ rule-providers:
     behavior: domain
     format: text
     path: /etc/mihomo/lists/home-domains.txt
+  # сети NetBird — тоже из реестра netguard (адрес/маска экземпляра и его маршруты, что пришли с сервера):
+  # ничего не вписано, при пересечении сетей реестр выключает младшего (дом уступает работе)
+  netbird-home-cidr:
+    type: file
+    behavior: ipcidr
+    format: text
+    path: /run/netguard/netbird-home-cidr.txt
+  netbird-work-cidr:
+    type: file
+    behavior: ipcidr
+    format: text
+    path: /run/netguard/netbird-work-cidr.txt
   # Публичные списки MetaCubeX/meta-rules-dat (бинарный .mrs, раз в сутки, качаются напрямую).
   # Не скачались — mihomo пишет ошибку в журнал и работает без них (РФ уйдёт в Default).
   category-ru:
@@ -206,10 +218,13 @@ rules:
   - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
   # работа → через wt0 (на этапе 2+ в TUN сюда почти ничего не дойдёт: подсети исключены выше)
   - RULE-SET,work-domains,work-wt0
-  # дом → домашний NetBird (SOCKS). Выше 10.0.0.0/8 и 100.64.0.0/10: его диапазон может лежать внутри
+  # дом → домашний NetBird (SOCKS): имена из личного списка и его сети (реестр). Выше 10.0.0.0/8: диапазон
+  # NetBird может лежать внутри
   - RULE-SET,home-domains,netbird-home
+  - RULE-SET,netbird-home-cidr,netbird-home,no-resolve
+  # сети рабочего NetBird и так исключены из TUN (реестр); это правило — на случай, если пакет всё же дошёл
+  - RULE-SET,netbird-work-cidr,work-wt0,no-resolve
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
-  - IP-CIDR,100.64.0.0/10,work-wt0,no-resolve
   # только через VPN (иначе отказ). Выше РФ: явный личный список важнее общего
   - RULE-SET,vpn-only,VPN-only
   # Россия — напрямую

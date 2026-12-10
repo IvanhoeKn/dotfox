@@ -163,6 +163,37 @@ class Secrets(unittest.TestCase):
         self.assertEqual(ng.find_conflicts(els), [])
 
 
+class NetbirdHome(unittest.TestCase):
+    """Домашний NetBird (netstack) — без интерфейса: сеть берём из его статуса."""
+
+    def test_element_from_status(self):
+        e = ng.netbird_home_element({"daemonStatus": "Connected", "netbirdIp": "100.98.41.57/16",
+                                     "networks": ["192.168.50.0/24"]})
+        self.assertEqual((e.id, e.kind, e.rank), ("netbird:home", "netbird-home", 3))
+        self.assertEqual(e.nets, [N("100.98.0.0/16"), N("192.168.50.0/24")])
+
+    def test_not_connected_no_element(self):
+        self.assertIsNone(ng.netbird_home_element({"daemonStatus": "NeedsLogin", "netbirdIp": ""}))
+        self.assertIsNone(ng.netbird_home_element(None))
+
+    def test_routes_to_providers_not_exclusions(self):
+        # дом идёт ЧЕРЕЗ mihomo (SOCKS 1081): не исключение TUN и не «локалка» kill switch, а свой список правил;
+        # рабочий — его сети исключены из TUN и они же — список правил на всякий случай (work-wt0)
+        home = ng.netbird_home_element({"daemonStatus": "Connected", "netbirdIp": "100.98.41.57/16"})
+        work = ng.Element("netbird:wt0", "netbird", 2, [N("100.92.0.0/16")])
+        sets = ng.render_sets([home, work], [])
+        self.assertEqual(sets.home, ["100.98.0.0/16"])
+        self.assertEqual(sets.work, ["100.92.0.0/16"])
+        self.assertNotIn("100.98.0.0/16", sets.tun_exclude + sets.lan4)
+
+    def test_home_overlapping_work_is_disabled(self):
+        home = ng.netbird_home_element({"daemonStatus": "Connected", "netbirdIp": "100.92.5.5/16"})
+        work = ng.Element("netbird:wt0", "netbird", 2, [N("100.92.0.0/16")])
+        cs = ng.find_conflicts([home, work])
+        self.assertEqual([(c.a, c.b, c.disabled) for c in cs], [("netbird:wt0", "netbird:home", "netbird:home")])
+        self.assertEqual(ng.render_sets([home, work], cs).home, [])
+
+
 class Render(unittest.TestCase):
     def test_render_nft_empty(self):
         self.assertEqual(ng.render_nft(ng.Sets([], [], [])).strip().splitlines(),
