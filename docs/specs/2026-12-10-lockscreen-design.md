@@ -32,4 +32,14 @@
   `user_label`, `avatar` — настройки этого вида.
 - `[[shell.session.actions]] show_on_lockscreen = false` — действие есть в меню на баре, но не на блокировке.
 - `countdown_seconds` действия (уже есть в Noctalia для меню на баре) на блокировке в виде `minimal`
-  показывается отсчётом на весь экран.
+  показывается отсчётом на весь экран; горячая клавиша действия (`lockscreen_shortcut`) тоже запускает отсчёт.
+- Раскладка подписью EN/RU — штатное `[shell.keyboard_layout.custom_labels]` (то же на баре и в OSD).
+- Раздел `[lockscreen_widgets]` задаёт репо: Noctalia копирует его в `settings.toml`, и копия перекрыла бы
+  репо, поэтому хук `final` (`noctalia/lockscreen-state.py`) убирает копию при каждом bootstrap.
+- Ошибка пароля: PAM отдаёт «Authentication failure» — на экране «Incorrect password» / «Неверный пароль»;
+  другие ответы PAM (учётка истекла и т. п.) показываются как есть.
+
+## Проверка
+
+Скрипт снимков: `~/.hermes/cache/scratch/task6/t5-minimal.sh` (через `with-screen`; действия питания в тестовом
+конфиге заменены на `notify-send`, разблокировка — временный `grace_period_seconds` + клавиша).

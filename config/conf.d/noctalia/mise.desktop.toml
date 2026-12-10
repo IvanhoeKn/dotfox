@@ -43,6 +43,11 @@ phase = "pre-packages"
 description = "noctalia: своя сборка (пакет Debian + наши патчи) в Docker → .deb, только если стоит официальная"
 run = 'sh "$HOME/.config/mise/conf.d/noctalia/setup.sh"'
 
+# Экран блокировки задаёт репо: копию раздела из GUI (settings.toml) убираем (lockscreen-state.py).
+[bootstrap.hooks.final]
+description = "noctalia: экран блокировки — из репо, не из настроек GUI"
+run = 'python3 -I "$HOME/.config/mise/conf.d/noctalia/lockscreen-state.py" || true'
+
 # Свой конфиг — база (симлинк в репо). Правки из настроек Noctalia пишет в
 # ~/.local/state/noctalia/settings.toml (поверх базы, в git не попадает).
 [dotfiles]

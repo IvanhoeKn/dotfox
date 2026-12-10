@@ -20,6 +20,36 @@ card_borders = false
 [shell.shadow]
 alpha = 0.45
 
+# Раскладка подписью «EN / RU» везде: бар, OSD, экран блокировки (там — тихо внутри поля пароля).
+[shell.keyboard_layout.custom_labels]
+"English (US)" = "EN"
+"Russian" = "RU"
+
+# Действия сеанса — одни на меню бара и экран блокировки (задача 6, docs/specs/2026-12-10-lockscreen-design.md).
+# Перезагрузка и выключение — с отсчётом 10 с (на блокировке: «Shutting down in N s», Esc — отмена,
+# Enter — сейчас; в меню бара — второе нажатие запускает сразу). «Выйти» на блокировке не показываем
+# (show_on_lockscreen — опция нашего патча lockscreen-minimal). Красного нет: красный только для тревоги.
+[[shell.session.actions]]
+action = "lock"
+shortcut = "1"
+[[shell.session.actions]]
+action = "logout"
+shortcut = "2"
+show_on_lockscreen = false
+[[shell.session.actions]]
+action = "lock_and_suspend"
+shortcut = "3"
+glyph = "moon"
+[[shell.session.actions]]
+action = "reboot"
+shortcut = "4"
+countdown_seconds = 10
+[[shell.session.actions]]
+action = "shutdown"
+shortcut = "5"
+variant = "default"
+countdown_seconds = 10
+
 # Выпадающие панели: слегка прозрачные (под ними блюр niri), тонкая линия по краю.
 [shell.panel]
 # Клик по сети / Bluetooth / звуку — только их вкладка (без бокового меню, см. [control_center])
@@ -127,6 +157,9 @@ lock_before_suspend = true
 # Одна анимация — затухание за 1 с (выбор Сёмы из 12, ~/yt-notes/gallery/lock-anim; по умолчанию случайная за 1,5 с).
 transition = ["fade"]
 transition_duration = 1000
+# Фон — обои, слегка размыты и притемнены ролью surface (вариант A, ~/yt-notes/gallery/login2/).
+blur_intensity = 0.35
+tint_intensity = 0.45
 
 # Простой: блокировка и гашение экрана, без сна — пока сеть на USB-донгле (спека, раздел 6).
 # На время обкатки — 30/35 минут (агент работает по SSH, Сёма просил не блокировать быстро).
@@ -210,6 +243,59 @@ color = "on_surface"
 shadow = true
 background = false
 
+
+# Экран блокировки «как macOS» (вариант A + кнопки 1, спека docs/specs/2026-12-10-lockscreen-design.md):
+# дата и часы — как на столе, без тени; ниже аватар, `loom@segfault`, поле-пилюля, внизу круглые кнопки.
+# layout = "minimal" и user_label — опции нашего патча lockscreen-minimal. Координаты — логические пиксели
+# Vivobook (1646×926), как у виджетов стола. Правки из GUI (settings.toml) этот раздел не перекрывают:
+# хук в mise.desktop.toml убирает их копию при каждом bootstrap.
+[lockscreen_widgets]
+enabled = true
+widget_order = ["lock_date", "lock_time", "lockscreen-login-box@eDP-1"]
+
+[lockscreen_widgets.widget.lock_date]
+type = "clock"
+output = "eDP-1"
+cx = 823.0
+cy = 96.0
+box_width = 400.0
+box_height = 28.0
+[lockscreen_widgets.widget.lock_date.settings]
+format = "{:%A, %d %B}"
+center_text = true
+color = "on_surface"
+shadow = false
+background = false
+
+[lockscreen_widgets.widget.lock_time]
+type = "clock"
+output = "eDP-1"
+cx = 823.0
+cy = 168.0
+box_width = 420.0
+box_height = 120.0
+[lockscreen_widgets.widget.lock_time.settings]
+format = "{:%H:%M}"
+font_family = "Inter Display Light"
+center_text = true
+color = "on_surface"
+shadow = false
+background = false
+
+[lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
+type = "login_box"
+output = "eDP-1"
+cx = 823.0
+cy = 680.0
+box_width = 240.0
+box_height = 32.0
+[lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
+layout = "minimal"
+user_label = "{user}@{host}"
+show_unlock_hint = false
+show_keyboard_layout = true
+show_caps_lock = true
+show_session_buttons = true
 
 # Плагины: только прочитанные и без автообновления (docs/plan.md). Обновлять — руками:
 # прочитать дифф в official-plugins, потом `noctalia msg plugins update official`.

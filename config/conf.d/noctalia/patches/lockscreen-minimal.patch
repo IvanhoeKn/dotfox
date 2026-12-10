@@ -10,8 +10,12 @@ Description: lock screen: opt-in macOS-like "minimal" layout for the login box
   * session actions as round buttons at the bottom centre of the screen, label under the icon;
   * an action with countdown_seconds > 0 shows a full-screen countdown instead of the field:
     "Shutting down in N s", a shrinking bar, Cancel / Shut Down Now; Esc cancels, Enter runs now.
+ While a countdown runs it owns the keyboard (before the Validate/Cancel keybinds), and a
+ lockscreen_shortcut of such an action arms the countdown too. A plain PAM_AUTH_ERR reads
+ "Incorrect password".
  New per-action option `show_on_lockscreen` (default true): keep an action in the session menu but
  off the lock screen (e.g. Log Out).
+ Settings editor: "Minimal" layout option, user_label and avatar fields.
  Colours only from palette roles. New strings (en, ru): lockscreen.{actions.*, countdown.*,
  enter-password, incorrect-password}. Unit test: tests/lockscreen_minimal_test.cpp.
 Author: dotfox <43515140+IvanhoeKn@users.noreply.github.com>
@@ -19,10 +23,26 @@ Forwarded: not-yet (planned upstream PRs, see dotfox docs/upstream.md)
 Last-Update: 2026-12-11
 ---
 diff --git a/assets/translations/en.json b/assets/translations/en.json
-index ed08b15..e6c766c 100644
+index f7026d3..a50ef83 100644
 --- a/assets/translations/en.json
 +++ b/assets/translations/en.json
-@@ -934,9 +934,27 @@
+@@ -636,6 +636,7 @@
+         "album-art-blur": "Album Art Blur",
+         "aspect-ratio": "Aspect Ratio",
+         "audio-visualizer": "Audio Visualizer",
++        "avatar": "Avatar",
+         "background": "Background",
+         "background-color": "Color",
+         "background-opacity": "Opacity",
+@@ -738,6 +739,7 @@
+         "stat2": "Stat 2",
+         "title": "Title",
+         "track-color": "Track Color",
++        "user-label": "User Label",
+         "variant": "Style",
+         "variant-default": "Default",
+         "variant-destructive": "Destructive",
+@@ -934,9 +936,27 @@
      }
    },
    "lockscreen": {
@@ -50,11 +70,49 @@ index ed08b15..e6c766c 100644
      "password-cleared": "Password cleared",
      "password-placeholder": "Password",
      "ready": "Type your password and press Enter.",
+@@ -4650,6 +4670,10 @@
+           "description": "Show the artist before the track title (Artist - Title)",
+           "label": "Artist First"
+         },
++        "avatar": {
++          "label": "Avatar",
++          "description": "Minimal layout: picture file. Empty uses ~/.face or the AccountsService icon, otherwise the first letter"
++        },
+         "bands": {
+           "description": "Number of visualizer bands",
+           "label": "Bands"
+@@ -5257,6 +5281,10 @@
+           "description": "Color role used for urgent workspaces; fixed hex colors are also supported",
+           "label": "Urgent Color"
+         },
++        "user-label": {
++          "label": "User Label",
++          "description": "Minimal layout: text above the password field. Placeholders: {user}, {host}, {name} (full name)"
++        },
+         "vertical-format": {
+           "description": "Optional format used on vertical bars",
+           "label": "Vertical Format"
 diff --git a/assets/translations/ru.json b/assets/translations/ru.json
-index c55124a..413a0bf 100644
+index 74f3577..b5dd5f9 100644
 --- a/assets/translations/ru.json
 +++ b/assets/translations/ru.json
-@@ -934,9 +934,27 @@
+@@ -636,6 +636,7 @@
+         "album-art-blur": "Размытие обложки альбома",
+         "aspect-ratio": "Соотношение сторон",
+         "audio-visualizer": "Аудиовизуализатор",
++        "avatar": "Аватар",
+         "background": "Фон",
+         "background-color": "Цвет",
+         "background-opacity": "Непрозрачность",
+@@ -738,6 +739,7 @@
+         "stat2": "Показатель 2",
+         "title": "Заголовок",
+         "track-color": "Цвет дорожки",
++        "user-label": "Подпись пользователя",
+         "variant": "Стиль",
+         "variant-default": "По умолчанию",
+         "variant-destructive": "Деструктивно",
+@@ -934,9 +936,27 @@
      }
    },
    "lockscreen": {
@@ -82,6 +140,28 @@ index c55124a..413a0bf 100644
      "password-cleared": "Пароль удалён",
      "password-placeholder": "Пароль",
      "ready": "Введите пароль и нажмите Enter.",
+@@ -4650,6 +4670,10 @@
+           "description": "Показывать исполнителя перед названием трека (Исполнитель - Название)",
+           "label": "Сначала исполнитель"
+         },
++        "avatar": {
++          "label": "Аватар",
++          "description": "Минимальный вид: файл картинки. Пусто — ~/.face или значок AccountsService, иначе первая буква"
++        },
+         "bands": {
+           "description": "Количество полос визуализатора",
+           "label": "Полосы"
+@@ -5257,6 +5281,10 @@
+           "description": "Цветовая роль для срочных рабочих пространств; также поддерживаются фиксированные HEX-цвета",
+           "label": "Цвет срочных"
+         },
++        "user-label": {
++          "label": "Подпись пользователя",
++          "description": "Минимальный вид: текст над полем пароля. Подстановки: {user}, {host}, {name} (полное имя)"
++        },
+         "vertical-format": {
+           "description": "Дополнительный формат для вертикальных панелей",
+           "label": "Вертикальный формат"
 diff --git a/meson.build b/meson.build
 index ed4ee8b..7712c74 100644
 --- a/meson.build
@@ -118,7 +198,7 @@ index c783546..8c2d9e4 100644
              }
              table.insert_or_assign(key, std::move(array));
 diff --git a/src/config/config_types.h b/src/config/config_types.h
-index 00ff18d..2ca428e 100644
+index 27d5af7..ae48e9b 100644
 --- a/src/config/config_types.h
 +++ b/src/config/config_types.h
 @@ -288,6 +288,8 @@ struct SessionPanelActionConfig {
@@ -142,8 +222,110 @@ index 0f65e0d..526f01f 100644
        };
        return s;
      }
+diff --git a/src/shell/desktop/desktop_widget_settings_registry.cpp b/src/shell/desktop/desktop_widget_settings_registry.cpp
+index 7b55902..7e2941d 100644
+--- a/src/shell/desktop/desktop_widget_settings_registry.cpp
++++ b/src/shell/desktop/desktop_widget_settings_registry.cpp
+@@ -463,12 +463,21 @@ namespace desktop_settings {
+     } else if (type == "login_box") {
+       add(segmentedSpec(
+           "layout", "regular",
+-          {{"compact", "settings.widgets.options.compact"}, {"regular", "settings.widgets.options.regular"}}
++          {{"compact", "settings.widgets.options.compact"},
++           {"regular", "settings.widgets.options.regular"},
++           {"minimal", "settings.widgets.options.minimal"}}
+       ));
+       const WidgetSettingVisibility regularOnly{"layout", {"regular"}};
++      const WidgetSettingVisibility minimalOnly{"layout", {"minimal"}};
+       auto showSessionButtons = boolSpec("show_session_buttons", true);
+-      showSessionButtons.visibleWhen = regularOnly;
++      showSessionButtons.visibleWhen = WidgetSettingVisibility{"layout", {"regular", "minimal"}};
+       add(std::move(showSessionButtons));
++      auto userLabel = stringSpec("user_label", "{name}");
++      userLabel.visibleWhen = minimalOnly;
++      add(std::move(userLabel));
++      auto avatar = stringSpec("avatar", "");
++      avatar.visibleWhen = minimalOnly;
++      add(std::move(avatar));
+       auto showMedia = boolSpec("show_media", true);
+       showMedia.visibleWhen = regularOnly;
+       add(std::move(showMedia));
+diff --git a/src/shell/desktop/widgets/desktop_login_box_widget.cpp b/src/shell/desktop/widgets/desktop_login_box_widget.cpp
+index fe6d79d..96c528f 100644
+--- a/src/shell/desktop/widgets/desktop_login_box_widget.cpp
++++ b/src/shell/desktop/widgets/desktop_login_box_widget.cpp
+@@ -29,7 +29,9 @@ namespace {
+         || key == lockscreen_login_box::kShowUnlockHintKey
+         || key == lockscreen_login_box::kShowPasswordRevealKey
+         || key == lockscreen_login_box::kInputOpacityKey
+-        || key == lockscreen_login_box::kInputRadiusKey;
++        || key == lockscreen_login_box::kInputRadiusKey
++        || key == lockscreen_login_box::kUserLabelKey
++        || key == lockscreen_login_box::kAvatarKey;
+   }
+ 
+ } // namespace
+diff --git a/src/shell/lockscreen/lock_screen.cpp b/src/shell/lockscreen/lock_screen.cpp
+index 63c6a29..2ee5417 100644
+--- a/src/shell/lockscreen/lock_screen.cpp
++++ b/src/shell/lockscreen/lock_screen.cpp
+@@ -565,6 +565,12 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
+     return;
+   }
+ 
++  // A running session-action countdown owns the keyboard (Esc cancels, Enter runs now).
++  if (targetSurface->countdownActive()) {
++    targetSurface->onKeyboardEvent(event);
++    return;
++  }
++
+   // The password field always owns plain printable keys; Space is a Validate
+   // chord but must type a space, not submit (passwords may contain spaces).
+   if (!isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)
+@@ -578,7 +584,7 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
+   const bool cancel = KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers);
+   if ((!cancel || m_password.empty())
+       && !isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)
+-      && tryActionShortcut(event.sym, event.modifiers)) {
++      && tryActionShortcut(event.sym, event.modifiers, targetSurface)) {
+     return;
+   }
+ 
+@@ -593,7 +599,7 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
+   targetSurface->onKeyboardEvent(event);
+ }
+ 
+-bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers) {
++bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers, LockSurface* targetSurface) {
+   if (m_sessionActions == nullptr || m_configService == nullptr) {
+     return false;
+   }
+@@ -612,6 +618,10 @@ bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers) {
+     kLog.debug("ignoring lock-screen shortcut for \"{}\": outputs waking", match->action);
+     return true;
+   }
++  if (targetSurface != nullptr && targetSurface->armSessionAction(*match)) {
++    kLog.info("lock-screen shortcut arming countdown for \"{}\"", match->action);
++    return true;
++  }
+   kLog.info("lock-screen shortcut invoking \"{}\"", match->action);
+   m_sessionActions->invoke(*match);
+   return true;
+diff --git a/src/shell/lockscreen/lock_screen.h b/src/shell/lockscreen/lock_screen.h
+index f79606b..2b826d8 100644
+--- a/src/shell/lockscreen/lock_screen.h
++++ b/src/shell/lockscreen/lock_screen.h
+@@ -161,7 +161,7 @@ private:
+   void tryGraceUnlock();
+   /// Runs the lock-screen action bound to this chord. True when the chord is bound
+   /// (even if suppressed as a wake key), so the key is consumed.
+-  bool tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers);
++  bool tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers, LockSurface* targetSurface);
+ 
+   WaylandConnection* m_wayland = nullptr;
+   RenderContext* m_renderContext = nullptr;
 diff --git a/src/shell/lockscreen/lock_surface.cpp b/src/shell/lockscreen/lock_surface.cpp
-index bab3d2f..f0519ba 100644
+index bab3d2f..06f4dcf 100644
 --- a/src/shell/lockscreen/lock_surface.cpp
 +++ b/src/shell/lockscreen/lock_surface.cpp
 @@ -642,6 +642,8 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
@@ -199,12 +381,15 @@ index bab3d2f..f0519ba 100644
      layoutTransitionCover();
      syncTransitionCover();
      return;
-@@ -1355,18 +1368,19 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+@@ -1355,18 +1368,21 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
    m_widgetLayer->setVisible(true);
    const bool loginVisible = isLoginBoxEnabled();
    const lockscreen_login_box::LoginBoxStyle loginStyle = resolveLoginStyle();
+-  m_loginPanel->setVisible(loginVisible);
 +  const bool minimal = loginVisible && loginStyle.layout == lockscreen_login_box::LayoutMode::Minimal;
-   m_loginPanel->setVisible(loginVisible);
++  // Minimal: the full-screen countdown takes the field's place.
++  const bool loginPanelVisible = loginVisible && !(minimal && countdownActive());
++  m_loginPanel->setVisible(loginPanelVisible);
    m_loginContentRow->setVisible(loginVisible);
    m_passwordField->setVisible(loginVisible);
    if (m_passwordRevealButton != nullptr) {
@@ -221,7 +406,7 @@ index bab3d2f..f0519ba 100644
  
    const bool regular = loginVisible && loginStyle.layout == lockscreen_login_box::LayoutMode::Regular;
    ensureLayoutChipInPasswordRow();
-@@ -1438,8 +1452,17 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+@@ -1438,8 +1454,17 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
    m_loginPanel->setStyleRadius(loginStyle.panelRadius);
    m_loginPanel->setSoftness(1.0F);
    m_loginPanel->setClipChildren(true);
@@ -240,7 +425,7 @@ index bab3d2f..f0519ba 100644
  
    m_loginPanel->setJustify(regular ? FlexJustify::Start : FlexJustify::Center);
  
-@@ -1456,8 +1479,11 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+@@ -1456,8 +1481,11 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
    const int maxForecastDays = weatherAlone ? kForecastDayCountAlone : kForecastDayCountPaired;
    // Placeholder until fonts/glyphs are scaled below; recomputed after contentScale.
    int forecastDaysFit = 0;
@@ -254,7 +439,7 @@ index bab3d2f..f0519ba 100644
  
    const lockscreen_login_box::RegularRowHeights rows = regular
        ? lockscreen_login_box::regularRowHeights(panelHeight, showSession, showInfoExtras)
-@@ -1601,7 +1627,7 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+@@ -1601,7 +1629,7 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
      m_infoRow->setJustify((mediaAlone || weatherAlone) ? FlexJustify::Center : FlexJustify::Start);
    }
  
@@ -263,7 +448,7 @@ index bab3d2f..f0519ba 100644
    m_loginContentRow->setMinHeight(controlHeight);
    m_loginContentRow->setMaxHeight(controlHeight);
    m_loginContentRow->setMaxWidth(contentWidth);
-@@ -1644,7 +1670,20 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+@@ -1644,11 +1672,24 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
  
    m_passwordField->setSurfaceOpacity(loginStyle.inputOpacity);
    m_passwordField->setFrameRadius(loginStyle.inputRadius);
@@ -285,7 +470,12 @@ index bab3d2f..f0519ba 100644
    m_passwordField->setControlHeight(controlHeight);
    m_passwordField->setFontSize(bodySize);
  
-@@ -1663,12 +1702,17 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+-  const bool showLoginButton = loginVisible && loginStyle.showLoginButton;
++  const bool showLoginButton = loginVisible && !minimal && loginStyle.showLoginButton;
+   m_loginButton->setVisible(showLoginButton);
+   if (showLoginButton) {
+     m_loginButton->setStyleRadius(loginStyle.inputRadius);
+@@ -1663,12 +1704,17 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
    }
  
    m_loginPanel->arrange(renderer, LayoutRect{panelX, panelY, panelWidth, panelHeight});
@@ -304,7 +494,7 @@ index bab3d2f..f0519ba 100644
      m_authPanel->setVisible(showAuth);
      m_authLabel->setVisible(showAuth);
      if (showAuth) {
-@@ -1746,6 +1790,11 @@ void LockSurface::updateCopy() {
+@@ -1746,6 +1792,11 @@ void LockSurface::updateCopy() {
        m_layoutChip->setEnabled(m_layoutSwitchable);
      }
    }
@@ -317,7 +507,7 @@ index bab3d2f..f0519ba 100644
  
  std::vector<SessionPanelActionConfig> LockSurface::resolveSessionActions() const {
 diff --git a/src/shell/lockscreen/lock_surface.h b/src/shell/lockscreen/lock_surface.h
-index 0751ee5..8d5913e 100644
+index 0751ee5..a9a09ab 100644
 --- a/src/shell/lockscreen/lock_surface.h
 +++ b/src/shell/lockscreen/lock_surface.h
 @@ -2,6 +2,8 @@
@@ -337,7 +527,18 @@ index 0751ee5..8d5913e 100644
  #include <cstdint>
  #include <functional>
  #include <memory>
-@@ -153,6 +156,25 @@ private:
+@@ -95,6 +98,10 @@ public:
+   void setOutputKey(std::string outputKey) { m_outputKey = std::move(outputKey); }
+   void setWidgetsHost(LockscreenWidgetsHost* host) noexcept { m_widgetsHost = host; }
+ 
++  bool countdownActive() const noexcept { return m_minimalCountdown.has_value(); }
++  // Minimal layout: starts the full-screen countdown for actions with countdown_seconds. False = run directly.
++  bool armSessionAction(const SessionPanelActionConfig& action);
++
+   bool readyForSleep() const noexcept { return m_sleepFrameReady; }
+   void setSleepReadyCallback(std::function<void()> callback) { m_sleepReadyCallback = std::move(callback); }
+ 
+@@ -153,6 +160,25 @@ private:
    bool passwordFieldContainsPoint(float sceneX, float sceneY) const;
    void focusPasswordField();
  
@@ -363,7 +564,7 @@ index 0751ee5..8d5913e 100644
    ext_session_lock_surface_v1* m_lockSurface = nullptr;
    wl_output* m_output = nullptr;
    bool m_receivedConfigure = false;
-@@ -257,4 +279,28 @@ private:
+@@ -257,4 +283,28 @@ private:
    std::string m_lastMediaArtist;
    std::string m_lastWeatherFingerprint;
    std::vector<std::string> m_lastSessionActionKeys;
@@ -394,10 +595,10 @@ index 0751ee5..8d5913e 100644
  };
 diff --git a/src/shell/lockscreen/lock_surface_minimal.cpp b/src/shell/lockscreen/lock_surface_minimal.cpp
 new file mode 100644
-index 0000000..4556fe5
+index 0000000..53f33ef
 --- /dev/null
 +++ b/src/shell/lockscreen/lock_surface_minimal.cpp
-@@ -0,0 +1,612 @@
+@@ -0,0 +1,624 @@
 +// macOS-like "minimal" lock screen layout (login box `layout = "minimal"`).
 +//
 +// The pill field is the regular password row restyled (no frame, translucent on_surface fill, centered text);
@@ -425,6 +626,7 @@ index 0000000..4556fe5
 +#include <algorithm>
 +#include <cmath>
 +#include <cstdlib>
++#include <security/pam_appl.h>
 +#include <xkbcommon/xkbcommon-keysyms.h>
 +
 +namespace {
@@ -467,8 +669,13 @@ index 0000000..4556fe5
 +    };
 +  }
 +
++  // A plain wrong password (PAM_AUTH_ERR, or Noctalia's own fallback texts) reads "Incorrect password";
++  // anything else PAM says (expired account, too many tries…) is shown as is.
 +  bool isGenericAuthFailure(const std::string& status) {
-+    return status == i18n::tr("lockscreen.authentication-failed") || status == i18n::tr("auth.pam.authentication-failed");
++    const char* authErr = pam_strerror(nullptr, PAM_AUTH_ERR);
++    return (authErr != nullptr && status == authErr)
++        || status == i18n::tr("lockscreen.authentication-failed")
++        || status == i18n::tr("auth.pam.authentication-failed");
 +  }
 +
 +  std::string actionLabel(const SessionPanelActionConfig& cfg) {
@@ -755,9 +962,7 @@ index 0000000..4556fe5
 +        .radius = kRoundButtonSize * 0.5F,
 +        .onClick =
 +            [this, cfg] {
-+              if (cfg.countdownSeconds > 0.0) {
-+                startMinimalCountdown(cfg);
-+              } else if (m_sessionActions != nullptr) {
++              if (!armSessionAction(cfg) && m_sessionActions != nullptr) {
 +                m_sessionActions->invoke(cfg);
 +              }
 +            },
@@ -943,6 +1148,14 @@ index 0000000..4556fe5
 +      },
 +      &m_root
 +  );
++}
++
++bool LockSurface::armSessionAction(const SessionPanelActionConfig& action) {
++  if (action.countdownSeconds <= 0.0 || !m_locked || !isMinimalLayout()) {
++    return false;
++  }
++  startMinimalCountdown(action);
++  return true;
 +}
 +
 +void LockSurface::startMinimalCountdown(const SessionPanelActionConfig& action) {
