@@ -39,6 +39,11 @@
 
 ## Что сделать
 
+> **Уже сделано из задачи 1 (2026-12-10, по просьбе Сёмы):** палитра заменена на
+> `raw/JetBrains.proposed.json` (обе темы, `audit.py` — 0 провалов), `[shell.panel] borders = true`,
+> `border_color = "outline_variant"`, `border_width = 1.0`. Осталось из п. 1 — `custom_colors` для шаблонов
+> и рамки уведомлений/OSD; дальше — п. 2–5.
+
 1. **Палитра.** Перенеси предложение в `config/conf.d/noctalia/palettes/JetBrains.json`, обе темы.
    Цвета, которых нет среди ролей, положи в `custom_colors` для шаблонов. После правки перезапусти
    Noctalia и выполни `templates-apply` (иначе останется старая палитра: подробности в скилле).

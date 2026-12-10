@@ -527,7 +527,7 @@ func (s *Server) askUser(ctx context.Context, cfg *policy.Config, id string, who
 	}
 	sum := Summary{
 		ID: id, Who: who, Cwd: s.shortHome(p.Chain[0].Cwd), Delivery: req.Delivery,
-		Command: strings.Join(req.Command, " "), Reason: req.Reason, GrantTTL: int(ttl.Seconds()),
+		Command: shellJoin(req.Command), Reason: req.Reason, GrantTTL: int(ttl.Seconds()),
 		Timeout: int(timeout.Seconds()), Coalesced: 1,
 	}
 	if len(req.Command) > 0 {
@@ -696,6 +696,26 @@ func (s *Server) resolve(cfg *policy.Config, pr *pendingReq, result string) bool
 	close(pr.done)
 	s.showNext(cfg, s.ShowDelay)
 	return true
+}
+
+// shellJoin — команда для окна так, как её набрали бы в шелле (кавычки там, где они нужны).
+func shellJoin(argv []string) string {
+	out := make([]string, len(argv))
+	for i, a := range argv {
+		safe := a != ""
+		for _, c := range a {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_./=:@,+%", c)) {
+				safe = false
+				break
+			}
+		}
+		if safe {
+			out[i] = a
+		} else {
+			out[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // expired сообщает, что запрос отклонён без ответа (уведомление: approver.expired_command).

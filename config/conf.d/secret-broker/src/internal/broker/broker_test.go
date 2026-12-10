@@ -353,6 +353,21 @@ func TestTimeoutNotifiesOnce(t *testing.T) {
 	}
 }
 
+// Команда в окне — как её набрали бы в шелле: аргументы с пробелами и спецсимволами в кавычках.
+func TestShellJoin(t *testing.T) {
+	cases := map[string][]string{
+		`sh -c 'test -n "$P" && echo ok-1'`:  {"sh", "-c", `test -n "$P" && echo ok-1`},
+		`kubectl logs web-7f9c -n shop`:      {"kubectl", "logs", "web-7f9c", "-n", "shop"},
+		`echo 'it'\''s' ''`:                  {"echo", "it's", ""},
+		`git commit -m 'a b' --author=x@y.z`: {"git", "commit", "-m", "a b", "--author=x@y.z"},
+	}
+	for want, argv := range cases {
+		if got := shellJoin(argv); got != want {
+			t.Errorf("shellJoin(%q) = %s, want %s", argv, got, want)
+		}
+	}
+}
+
 func TestBackendStates(t *testing.T) {
 	e := setup(t, "60s")
 	e.ui.answer = e.decide(proto.AllowOnce)

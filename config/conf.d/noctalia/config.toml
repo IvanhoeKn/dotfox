@@ -28,7 +28,11 @@ alpha = 0.45
 open_near_click_control_center = true
 control_center_position = "center"
 transparency_mode = "soft"
-borders = false               # как на Mac: панель отделяет тень, не рамка
+# Слои как у Apple (docs/ui-rules.md «Слои»): панель светлее окна под ней (palette surface) + рамка 1 px —
+# тень на почти чёрном не видна, без рамки панель сливается с тёмным терминалом.
+borders = true
+border_color = "outline_variant"
+border_width = 1.0
 shadow = true
 
 [theme.templates]
