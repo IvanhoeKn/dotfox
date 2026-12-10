@@ -35,6 +35,8 @@ filter_order = [
   "dotfox-network-conflict",
   "hermes-waiting",
   "hermes-other",
+  "claude-waiting",
+  "claude-other",
   "calendar",
   "everything-else",
 ]
@@ -102,6 +104,26 @@ bypass_dnd = true
 
 [notification.filter.hermes-other]                    # passive: ответ готов, фоновая задача и т. п.
 match = "hermes"
+show_toast = false
+save_history = true
+play_sound = false
+
+# ── Claude Code: сам шлёт уведомление в терминал (OSC 777/9), Ghostty отдаёт его в D-Bus — и для `claude`
+# на сервере через SSH. Проверено dbus-monitor на segfault (Ghostty 1.4.0): app-name пустой, desktop-entry =
+# класс окна (у обычных окон com.mitchellh.ghostty), заголовок «Claude Code» (OSC 777) или «Ghostty» (OSC 9),
+# текст — сообщение Claude (строки из самого claude: «Claude needs your permission to use …»,
+# «Claude needs your approval for …», «Claude is waiting for your input»).
+[notification.filter.claude-waiting]                 # time-sensitive: ждёт разрешения
+match = "com.mitchellh.ghostty"
+match_content = "^Claude needs your (permission|approval)"
+show_toast = true
+save_history = true
+play_sound = false
+bypass_dnd = true
+
+[notification.filter.claude-other]                   # passive: «ждёт ввода» = закончил ход (idle_prompt)
+match = "com.mitchellh.ghostty"
+match_content = "^Claude is waiting for your input"
 show_toast = false
 save_history = true
 play_sound = false

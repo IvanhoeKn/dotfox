@@ -27,7 +27,7 @@ SPEC_CATEGORIES = {"vpn.attention", "vpn.session-expiring", "vpn.session-expirin
                    "timer.done", "agent.waiting", "agent.done"}
 # Пробивают «Фокус» и звенят — решения Сёмы (спека § 2)
 BYPASS = {"dotfox-vpn-attention", "dotfox-vpn-session-expiring-soon", "dotfox-timer-done", "dotfox-agent-waiting",
-          "hermes-waiting"}
+          "hermes-waiting", "claude-waiting"}
 SOUND = {"dotfox-timer-done"}
 LEGACY = {}   # временные фильтры старых категорий (сейчас нет: netpool перешёл на network.conflict, 2386b46)
 
@@ -99,6 +99,18 @@ class TestPolicy(unittest.TestCase):
             self.assertTrue(rx.search(t), t)
         for t in HERMES_OTHER:
             self.assertFalse(rx.search(t), t)
+        self.assertIs(o["show_toast"], False)
+
+    def test_claude_regex(self):
+        w, o = FILTERS["claude-waiting"], FILTERS["claude-other"]
+        for f in (w, o):
+            self.assertEqual(f["match"], "com.mitchellh.ghostty")
+        rw, ro = re.compile(w["match_content"], re.I), re.compile(o["match_content"], re.I)
+        self.assertTrue(rw.search("Claude needs your permission to use Bash"))
+        self.assertTrue(rw.search("Claude needs your approval for a review artifact"))
+        self.assertFalse(rw.search("Claude is waiting for your input"))
+        self.assertTrue(ro.search("Claude is waiting for your input"))
+        self.assertFalse(ro.search("build finished"))
         self.assertIs(o["show_toast"], False)
 
     def test_no_notification_section_in_noctalia_config(self):
