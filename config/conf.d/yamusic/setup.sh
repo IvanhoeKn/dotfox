@@ -1,9 +1,10 @@
 #!/bin/sh
 # yamusic-rs (Яндекс Музыка RS) — СВОЯ сборка: тег апстрима + наш патч patches/*.patch, .deb.
 # Запускается хуком post-packages из mise.desktop.toml при КАЖДОМ `mise bootstrap` → идемпотентен:
-#   • стоит пакет yamusic-rs версии PKG_VERSION или новее — ничего не делает (за минуту);
+#   • стоит пакет yamusic-rs версии PKG_VERSION или новее — ничего не делает (мгновенно);
 #   • нет или старее — клонирует тег, сверяет коммит, накладывает патч, собирает в Docker-контейнере
-#     (тулчейн Rust на хост не ставится), ставит .deb через apt. Сборка ~10 мин на i5-13500H.
+#     (тулчейн Rust на хост не ставится), ставит .deb через apt. Сборка ~17 мин на i5-13500H
+#     (lint + тесты + release с LTO); образ rust:…-slim-trixie (~1,3 ГБ) остаётся в Docker.
 #
 # Почему сами: в апстриме нет команд снаружи (--wave, --liked, --like, MPRIS userRating) для виджета
 # и горячих клавиш; патч и его описание — ~/yt-notes/research/yamusic/patch/README.md. Форка на GitHub
@@ -41,7 +42,7 @@ fi
 command -v docker >/dev/null || { echo "yamusic-rs: нужен Docker (модуль docker/)" >&2; exit 1; }
 command -v git >/dev/null || { echo "yamusic-rs: нужен git" >&2; exit 1; }
 
-echo "yamusic-rs: собираю $PKG_VERSION${have:+ (было $have)} в Docker, ~10 мин"
+echo "yamusic-rs: собираю $PKG_VERSION${have:+ (было $have)} в Docker, ~17 мин"
 # Каталог сборки — в ~/.cache, не в /tmp (tmpfs: target/ занимает несколько ГБ). Удаляется в конце.
 work=${XDG_CACHE_HOME:-$HOME/.cache}/dotfox/yamusic-build
 rm -rf "$work"
