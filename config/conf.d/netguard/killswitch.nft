@@ -39,6 +39,10 @@ table inet netguard {
 		type filter hook output priority filter; policy drop;
 
 		oif "lo" accept
+		# auto-redirect mihomo (TUN) делает redirect на 127.0.0.1:порт в nat output — до этой цепочки
+		# пакет доходит уже с daddr 127.0.0.1, но со старым oif (Wi-Fi). Без этого режется всё (2026-12-10).
+		ip daddr 127.0.0.0/8 accept
+		ip6 daddr ::1 accept
 		oifname "Meta" accept                         # TUN mihomo
 		oifname "wt*" accept                          # рабочий NetBird (ядро)
 
