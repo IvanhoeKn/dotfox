@@ -1,0 +1,188 @@
+#!/usr/bin/python3 -I
+"""dotfox-notify — уведомление от своих скриптов по категории (dotfiles, config/conf.d/notify).
+
+Отправитель говорит только ЧТО случилось — категорию. Всплывёт ли, зазвенит ли, пробьёт ли «Фокус»
+(«не беспокоить» Noctalia) — решают правила в ~/.config/noctalia/notify.toml (симлинк на notify.toml
+модуля). Категория = фильтр с match = "x-dotfox.<категория>"; другой категории отправить нельзя —
+опечатка видна сразу (код 2). Подробно: docs/specs/2026-12-10-notifications-design.md, § 4.
+
+  dotfox-notify <категория> <заголовок> [текст] --app <имя> [--icon <значок>]
+                [--action <id>=<подпись>]... [--replace <ключ>]
+      --app      кто сообщает (имя в истории и группа), например «VPN»
+      --icon     имя значка темы или desktop-entry
+      --action   кнопка; ждёт ответа и печатает id нажатой (как notify-send -A)
+      --replace  обновлять одно и то же уведомление по ключу, а не плодить новые
+  dotfox-notify doctor
+      предупредить, если правила из репо перекрыты настройками из GUI Noctalia
+
+Коды: 0 — ок; 1 — doctor нашёл проблему; 2 — неизвестная категория или аргументы; 3 — нет notify.toml.
+urgency = critical только у категорий *.critical (Noctalia не выбирает правило по urgency).
+Журнал без текста уведомления: $XDG_STATE_HOME/dotfox/notify.log.
+"""
+import argparse
+import datetime
+import logging
+import pathlib
+import re
+import subprocess
+import sys
+import tomllib
+
+LOG = logging.getLogger("dotfox-notify")
+PREFIX = "x-dotfox."
+
+
+def _home(env):
+    return pathlib.Path(env.get("HOME") or pathlib.Path.home())
+
+
+def policy_path(env):
+    return env.get("DOTFOX_NOTIFY_POLICY") or str(_home(env) / ".config/noctalia/notify.toml")
+
+
+def state_home(env):
+    return pathlib.Path(env.get("XDG_STATE_HOME") or _home(env) / ".local/state")
+
+
+def load_categories(path):
+    """Категории, для которых в правилах есть фильтр: match = "x-dotfox.<категория>"."""
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+    filters = data.get("notification", {}).get("filter", {})
+    out = set()
+    for flt in filters.values():
+        match = str(flt.get("match", ""))
+        if match.startswith(PREFIX) and len(match) > len(PREFIX):
+            out.add(match[len(PREFIX):])
+    return out
+
+
+def urgency_for(category):
+    return "critical" if category.endswith(".critical") else "normal"
+
+
+def build_argv(category, title, body, app, icon, actions, replace_id):
+    """Аргументы notify-send (без имени программы)."""
+    argv = ["-a", app, "-u", urgency_for(category), "-c", PREFIX + category, "-p"]
+    if icon:
+        argv += ["-i", icon]
+    if replace_id is not None:
+        argv += ["-r", str(replace_id)]
+    for action in actions:
+        argv += ["-A", action]
+    argv.append(title)
+    if body:
+        argv.append(body)
+    return argv
+
+
+def _replace_file(env, key):
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", key).lstrip(".") or "_"
+    run = env.get("XDG_RUNTIME_DIR") or f"/tmp/dotfox-notify-{pathlib.Path.home().name}"
+    return pathlib.Path(run) / "dotfox-notify" / safe
+
+
+def _read_id(path):
+    try:
+        value = int(path.read_text(encoding="utf-8").strip())
+        return value if value > 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def _log_line(env, category, app, title):
+    try:
+        d = state_home(env) / "dotfox"
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        one_line = " ".join(title.split())
+        with open(d / "notify.log", "a", encoding="utf-8") as f:
+            f.write(f"{stamp}\t{category}\t{app}\t{one_line}\n")
+    except OSError as e:
+        LOG.warning("журнал не записан: %s", e)
+
+
+def doctor(env):
+    ok = True
+    policy = policy_path(env)
+    if not pathlib.Path(policy).is_file():
+        LOG.warning("нет правил уведомлений: %s (make install ставит симлинк из config/conf.d/notify)", policy)
+        ok = False
+    settings = state_home(env) / "noctalia" / "settings.toml"
+    try:
+        with open(settings, "rb") as f:
+            if "notification" in tomllib.load(f):
+                LOG.warning("в %s есть секция [notification] из настроек Noctalia — она перекрывает правила "
+                            "из репо; перенеси нужное в config/conf.d/notify/notify.toml и убери её", settings)
+                ok = False
+    except FileNotFoundError:
+        pass
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        LOG.warning("не прочитать %s: %s", settings, e)
+    return 0 if ok else 1
+
+
+def parse_args(args):
+    p = argparse.ArgumentParser(prog="dotfox-notify", description="Уведомление по категории (см. notify.toml).")
+    p.add_argument("category")
+    p.add_argument("title")
+    p.add_argument("body", nargs="?", default="")
+    p.add_argument("--app", required=True)
+    p.add_argument("--icon")
+    p.add_argument("--action", action="append", default=[], metavar="ID=ПОДПИСЬ")
+    p.add_argument("--replace", metavar="КЛЮЧ")
+    return p.parse_args(args)
+
+
+def main(args, env):
+    if args[:1] == ["doctor"]:
+        return doctor(env)
+    a = parse_args(args)
+    policy = policy_path(env)
+    try:
+        known = load_categories(policy)
+    except FileNotFoundError:
+        LOG.error("нет правил уведомлений %s — уведомление «%s» не отправлено", policy, a.title)
+        return 3
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        LOG.error("не прочитать правила %s: %s", policy, e)
+        return 3
+    if a.category not in known:
+        LOG.error("неизвестная категория «%s»: в %s нет фильтра с match = \"%s%s\". Есть: %s",
+                  a.category, policy, PREFIX, a.category, ", ".join(sorted(known)) or "—")
+        return 2
+    for action in a.action:
+        if "=" not in action or action.startswith("="):
+            LOG.error("--action ждёт id=подпись, получено «%s»", action)
+            return 2
+
+    rfile = _replace_file(env, a.replace) if a.replace else None
+    replace_id = _read_id(rfile) if rfile else None
+    argv = [env.get("DOTFOX_NOTIFY_SEND", "notify-send")] + build_argv(
+        a.category, a.title, a.body, a.app, a.icon, a.action, replace_id)
+    _log_line(env, a.category, a.app, a.title)
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, env=env,
+                           timeout=None if a.action else 15)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        LOG.error("notify-send не сработал: %s", e)
+        return 1
+    if r.returncode != 0:
+        LOG.error("notify-send: код %s: %s", r.returncode, r.stderr.strip())
+        return 1
+    lines = r.stdout.splitlines()
+    if rfile and lines and lines[0].strip().isdigit():
+        try:
+            rfile.parent.mkdir(parents=True, exist_ok=True)
+            rfile.write_text(lines[0].strip() + "\n", encoding="utf-8")
+        except OSError as e:
+            LOG.warning("id для --replace не сохранён: %s", e)
+    if a.action and len(lines) > 1:
+        print(lines[1].strip())
+    return 0
+
+
+if __name__ == "__main__":
+    import os
+    logging.basicConfig(format="dotfox-notify: %(message)s", level=logging.INFO)
+    sys.exit(main(sys.argv[1:], dict(os.environ)))
