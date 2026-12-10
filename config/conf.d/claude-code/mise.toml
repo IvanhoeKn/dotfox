@@ -1,0 +1,23 @@
+# Claude Code (CLI `claude`) — из официального APT-репозитория Anthropic, канал stable.
+# Грузится на любой машине (ноутбуки и серверы: агенты работают и там — docs/plan.md, раздел 1).
+# Источник (2026-12-10): https://code.claude.com/docs/en/setup › «Install with Linux package managers».
+# Ключ https://downloads.claude.ai/keys/claude-code.asc — тот же ключ Anthropic, что у Claude Desktop:
+# 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE.
+#
+# Почему apt, а не родной установщик (curl | bash в ~/.local/bin): ставим только через репо и с проверкой
+# подписи; бинарь в /usr/bin — `claude` есть в PATH у всех оболочек. Цена: само не обновляется —
+# новые версии приходят обычным `sudo apt upgrade` (stable — примерно недельной давности, без релизов
+# с крупными регрессиями). Нужен каждый свежий релиз — канал latest: uris …/claude-code/apt/latest,
+# suites = "latest".
+# Вход: первый запуск `claude` → браузер (подписка Сёмы); токены в ~/.claude, не в git.
+
+[bootstrap.apt.sources.claude-code]
+uris = "https://downloads.claude.ai/claude-code/apt/stable"
+suites = "stable"
+components = "main"
+key = "https://downloads.claude.ai/keys/claude-code.asc"
+fingerprint = "31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE"
+
+[bootstrap.packages]
+"apt:claude-code" = "latest"
+"apt:ripgrep" = "latest"   # поиск Claude Code (в доке: «usually included»; системный — надёжнее)

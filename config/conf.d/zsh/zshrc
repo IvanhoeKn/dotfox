@@ -21,6 +21,10 @@ zle -N zle-keymap-select
 zle -N zle-line-init
 bindkey '^R' history-incremental-search-backward
 
+# --- программы в домашнем каталоге (telegram и всё, что ставится в ~/.local/bin) ---
+typeset -U path
+path=(~/.local/bin $path)
+
 # --- mise и CLI-инструменты ---
 if command -v mise >/dev/null || [[ -x ~/.local/bin/mise ]]; then
   eval "$(~/.local/bin/mise activate zsh)"
