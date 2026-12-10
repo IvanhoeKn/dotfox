@@ -1,14 +1,18 @@
 # mihomo — маршрутизатор трафика (ядро MetaCubeX) + веб-панель metacubexd. Слой vpn.
 # План и этапы: docs/plans/2026-12-10-vpn-stack.md. Решение — docs/plan.md, раздел 7 (вариант A).
 #
-# ЭТАП 0 — инертно: сервис работает, но в конфиге TUN выключен, вход только 127.0.0.1:7890,
-# маршруты, DNS и файрвол системы не меняются. Слой vpn пока НЕ включён ни на одной машине
-# (config/miserc.toml).
+# ЭТАП 2, постоянно: TUN включён с загрузки, DNS машины идёт сюда, исключения TUN — из реестра netguard
+# (docs/specs/2026-12-10-vpn-permanent-design.md).
 #
 # Откуда что: mihomo в Debian нет, apt-репо у MetaCubeX нет → .deb из GitHub-релиза по sha256
 # (setup.sh, хук ниже). Версия и хеш зафиксированы в setup.sh.
 # Удалить слой: `mise bootstrap unapply vpn` + `sudo apt remove mihomo` +
 # `sudo rm -rf /etc/mihomo /var/lib/mihomo /usr/local/share/metacubexd` (apt/хуки mise сам не откатывает).
+
+# Адрес DNS-сервера mihomo — одно место на весь репо: его подставляют конфиг mihomo (dns.listen) и drop-in
+# systemd-resolved (netguard/resolved-mihomo.conf), а netguard-try читает его из drop-in. Не секрет: локальный порт.
+[vars]
+mihomo_dns_listen = "127.0.0.1:1053"
 
 # Свой системный пользователь: mihomo не работает от root, kill switch узнаёт его трафик по UID.
 [bootstrap.groups.mihomo]
@@ -32,6 +36,7 @@ run = 'sh "$HOME/.config/mise/conf.d/mihomo/setup.sh"'
 # и обновление .deb начало бы спрашивать про «изменённый файл».
 [bootstrap.files."/etc/mihomo/dotfiles.yaml"]
 source = "config.yaml"
+template = true       # {{ vars.mihomo_dns_listen }}
 owner = "root"
 group = "root"
 mode = "0644"

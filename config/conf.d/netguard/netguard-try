@@ -1,25 +1,24 @@
 #!/bin/sh
-# netguard-try — «мёртвая рука» для опытов с TUN mihomo, kill switch и DNS по SSH.
-# dotfiles (config/conf.d/netguard/mise.vpn.toml) → /usr/local/sbin/netguard-try. Этап 2 плана
-# docs/plans/2026-12-10-vpn-stack.md.
-#
-# Всё, что включает этот скрипт, — ВРЕМЕННОЕ и откатывается само:
-#   • таймер: через N минут без `confirm` — откат (systemd-run, работает даже если SSH уже отвалился);
-#   • перезагрузка: TUN включается через API (в файле конфига tun.enable: false), kill switch —
-#     запуском юнита без enable, DNS — drop-in в /run. После ребута ничего из этого не остаётся.
+# netguard-try — «мёртвая рука» для рискованных изменений сети по SSH (выкатка новых правил, переезд сети).
+# dotfiles (config/conf.d/netguard/mise.vpn.toml) → /usr/local/sbin/netguard-try.
+# Этап 2 (TUN, DNS через mihomo, kill switch) постоянный и включён в файлах — этот скрипт его не включает,
+# а только страхует: взвёл откат → меняешь → всё работает → confirm.
 #
 #   sudo netguard-try arm [мин]   взвести откат (по умолчанию 5 мин)
-#   sudo netguard-try tun-on      взвести (если не взведён) и включить TUN mihomo
-#   sudo netguard-try ks-on       взвести (если не взведён) и включить kill switch
-#   sudo netguard-try dns-on      взвести (если не взведён) и направить systemd-resolved в mihomo
-#   sudo netguard-try confirm     всё работает: снять откат (включённое живёт до перезагрузки)
-#   sudo netguard-try revert      откатить сейчас
+#   sudo netguard-try confirm     всё работает: снять откат
+#   sudo netguard-try revert      снять защиту сейчас (до перезагрузки или restore)
+#   sudo netguard-try restore     вернуть защиту после revert
 #   sudo netguard-try status      что включено и когда откат
+#
+# revert (сам по таймеру или руками) снимает защиту ДО ПЕРЕЗАГРУЗКИ: kill switch остановлен, TUN выключен
+# через API, DNS машины — снова от сетей (drop-in в /run). Файлы не меняются: перезагрузка или restore
+# возвращают всё как в репо.
 set -eu
 
 TIMER=netguard-revert
-API=http://127.0.0.1:19090
-DNS_DROPIN=/run/systemd/resolved.conf.d/90-netguard-try.conf
+DNS_DROPIN=/etc/systemd/resolved.conf.d/60-mihomo.conf
+DNS_OFF=/run/systemd/resolved.conf.d/99-netguard-revert.conf
+MIHOMO_CONF=/etc/mihomo/dotfiles.yaml
 SELF=$(readlink -f "$0")
 
 [ "$(id -u)" = 0 ] || { echo "netguard-try: запускай через sudo" >&2; exit 1; }
@@ -36,15 +35,14 @@ arm() {
 	echo "откат взведён: через $min мин. Всё работает → sudo netguard-try confirm"
 }
 
-ensure_armed() { armed || arm 5; }
-
-# PATCH /configs к mihomo. Пароль — из /etc/mihomo/secret.env; в argv не попадает (заголовок из файла).
+# PATCH /configs к mihomo. Адрес API — из его конфига, пароль — из /etc/mihomo/secret.env; в argv не попадает.
 api_patch() {
+	addr=$(sed -n 's/^external-controller:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$MIHOMO_CONF")
 	hdr=$(mktemp)
 	chmod 600 "$hdr"
 	printf 'Authorization: Bearer %s\n' "$(sed -n 's/^CLASH_OVERRIDE_SECRET=//p' /etc/mihomo/secret.env)" > "$hdr"
 	rc=0
-	curl -fsS -m 5 -X PATCH -H @"$hdr" -H 'Content-Type: application/json' -d "$1" "$API/configs" || rc=$?
+	curl -fsS -m 5 -X PATCH -H @"$hdr" -H 'Content-Type: application/json' -d "$1" "http://$addr/configs" || rc=$?
 	rm -f "$hdr"
 	return $rc
 }
@@ -52,17 +50,25 @@ api_patch() {
 revert() {
 	systemctl stop netguard-killswitch.service 2>/dev/null || true
 	nft delete table inet netguard 2>/dev/null || true
-	if [ -e "$DNS_DROPIN" ]; then
-		rm -f "$DNS_DROPIN"
-		systemctl try-restart systemd-resolved.service || true
-	fi
+	# пустые DNS= и Domains= в /run сбрасывают глобальный DNS из /etc → имена снова у DNS сетей
+	mkdir -p "${DNS_OFF%/*}"
+	printf '[Resolve]\nDNS=\nDomains=\n' > "$DNS_OFF"
+	systemctl try-restart systemd-resolved.service || true
 	# TUN выключаем через API; mihomo не отвечает — останавливаем целиком (маршруты TUN уйдут с ним)
 	if systemctl is-active --quiet mihomo.service; then
 		api_patch '{"tun":{"enable":false}}' >/dev/null 2>&1 || systemctl stop mihomo.service || true
 	fi
 	systemctl stop "$TIMER.timer" 2>/dev/null || true
-	logger -t netguard-try "откат: kill switch снят, TUN выключен, DNS как был"
-	echo "откат выполнен"
+	logger -t netguard-try "откат: kill switch снят, TUN выключен, DNS от сетей — до перезагрузки или restore"
+	echo "откат выполнен (до перезагрузки или sudo netguard-try restore)"
+}
+
+restore() {
+	rm -f "$DNS_OFF"
+	systemctl try-restart systemd-resolved.service || true
+	systemctl restart netguard-killswitch.service
+	systemctl restart mihomo.service          # TUN — как в файле (включён)
+	echo "защита как в репо"
 }
 
 status() {
@@ -74,38 +80,26 @@ status() {
 	printf 'mihomo: %s\n' "$(systemctl is-active mihomo.service 2>/dev/null || true)"
 	if ip link show Meta >/dev/null 2>&1; then echo "TUN: включён (Meta)"; else echo "TUN: выключен"; fi
 	if nft list table inet netguard >/dev/null 2>&1; then echo "kill switch: включён"; else echo "kill switch: выключен"; fi
-	if [ -e "$DNS_DROPIN" ]; then echo "DNS: resolved → mihomo (временно)"; else echo "DNS: как был"; fi
+	if [ -e "$DNS_OFF" ]; then
+		echo "DNS: от сетей (откат)"
+	elif [ -e "$DNS_DROPIN" ]; then
+		echo "DNS: resolved → mihomo ($(sed -n 's/^DNS=//p' "$DNS_DROPIN"))"
+	else
+		echo "DNS: от сетей"
+	fi
 }
 
 case ${1:-status} in
 arm) arm "${2:-5}" ;;
-tun-on)
-	ensure_armed
-	api_patch '{"tun":{"enable":true}}'
-	sleep 2
-	status
-	;;
-ks-on)
-	ensure_armed
-	systemctl start netguard-killswitch.service
-	status
-	;;
-dns-on)
-	ensure_armed
-	systemctl is-active --quiet systemd-resolved.service || { echo "systemd-resolved не запущен" >&2; exit 1; }
-	mkdir -p "${DNS_DROPIN%/*}"
-	printf '[Resolve]\nDNS=127.0.0.1:1053\nDomains=~.\n' > "$DNS_DROPIN"
-	systemctl restart systemd-resolved.service
-	status
-	;;
 confirm)
 	systemctl stop "$TIMER.timer" 2>/dev/null || true
-	echo "откат снят; включённое живёт до перезагрузки или sudo netguard-try revert"
+	echo "откат снят"
 	;;
 revert) revert ;;
+restore) restore ;;
 status) status ;;
 *)
-	sed -n '11,17p' "$SELF"
+	sed -n '7,11p' "$SELF"
 	exit 1
 	;;
 esac

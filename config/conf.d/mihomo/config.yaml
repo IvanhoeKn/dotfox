@@ -1,10 +1,11 @@
 # mihomo — маршрутизатор трафика. В репо: config/conf.d/mihomo/config.yaml,
-# на машине: /etc/mihomo/dotfiles.yaml (кладёт mise, слой vpn). План: docs/plans/2026-12-10-vpn-stack.md
+# на машине: /etc/mihomo/dotfiles.yaml (кладёт mise, слой vpn; это ШАБЛОН mise — {{ vars.… }} подставляются).
+# План: docs/plans/2026-12-10-vpn-stack.md, постоянный режим — docs/specs/2026-12-10-vpn-permanent-design.md
 #
-# ЭТАП 0 — ИНЕРТНО:
-#   • TUN выключен (tun.enable: false): маршруты, DNS и файрвол системы не трогаются;
-#   • вход один — mixed-port на 127.0.0.1:7890, им пользуется только тот, кто сам укажет прокси
-#     (curl -x http://127.0.0.1:7890 …);
+# ЭТАП 2, ПОСТОЯННО:
+#   • TUN включён с загрузки: весь трафик машины идёт через mihomo (kill switch netguard держит, если он упал);
+#   • DNS машины — сюда (systemd-resolved → dns.listen), адрес — одна переменная mise `mihomo_dns_listen`;
+#   • что НЕ идёт в TUN, решает реестр сетей netguard (живая сеть Wi-Fi, NetBird, пул Docker), а не список здесь;
 #   • VPN-выходов ещё нет: группа VPN = REJECT, сайты из списка «только через VPN» отклоняются.
 #
 # Секретов в этом файле нет и не будет:
@@ -49,7 +50,7 @@ find-process-mode: strict   # правила PROCESS-NAME (netbird); на Linux 
 # На этапе 2: systemd-resolved шлёт сюда всё, кроме рабочих доменов (их NetBird прописывает на wt0).
 dns:
   enable: true
-  listen: 127.0.0.1:1053
+  listen: {{ vars.mihomo_dns_listen }}
   ipv6: false
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
@@ -82,10 +83,9 @@ dns:
       - 77.88.8.8
       - 77.88.8.1
 
-# --- TUN (весь трафик машины) — ВЫКЛЮЧЕН до этапа 2 ---------------------------------------------------
-# Включать сначала ВРЕМЕННО через API под «мёртвой рукой»: sudo netguard-try tun-on (файл не меняется).
+# --- TUN (весь трафик машины) ---------------------------------------------------------------------------
 tun:
-  enable: false
+  enable: true
   device: Meta
   auto-route: true
   auto-redirect: true            # nftables, Linux
@@ -94,15 +94,13 @@ tun:
   dns-hijack:
     - any:53
     - tcp://any:53
-  route-exclude-address:         # эти адреса в TUN не попадают вообще (идут как сейчас)
-    - 192.168.0.0/16             # домашняя локалка: SSH с ren приходит с 192.168.0.229 — должен жить
-    - 172.16.0.0/12
+  route-exclude-address:         # константа протокола: link-local
     - 169.254.0.0/16
-    - 100.64.0.0/10              # рабочий NetBird (wt0): маршруты и DNS ведёт он сам
-    # 10.0.0.0/8 НЕ исключаем целиком: туда ляжет диапазон домашнего NetBird (например 10.77.0.0/24),
-    # и он должен попасть в TUN → правило home-cidr → SOCKS netbird-home. Остальные 10.x — DIRECT правилом.
+  # Остальные исключения — живые, из реестра netguard (/run/netguard/exclude-cidr.txt): сеть Wi-Fi, к которой
+  # подключены (SSH с ren приходит оттуда), пул Docker, сеть и маршруты рабочего NetBird. Реестр пересобирает
+  # файл при каждом изменении сети и просит mihomo перечитать провайдер — без перезапуска TUN (проверено 2026-12-10).
   route-exclude-address-set:
-    - work-cidr                  # рабочие подсети из личного списка — тоже мимо TUN
+    - netguard-exclude
 
 # --- выходы ----------------------------------------------------------------------------------------------
 proxies:
@@ -168,21 +166,17 @@ rule-providers:
     behavior: domain
     format: text
     path: /etc/mihomo/lists/work-domains.txt
-  work-cidr:
+  # живые исключения TUN — пишет реестр сетей netguard (файл есть всегда: его создаёт старт kill switch)
+  netguard-exclude:
     type: file
     behavior: ipcidr
     format: text
-    path: /etc/mihomo/lists/work-cidr.txt
+    path: /run/netguard/exclude-cidr.txt
   home-domains:
     type: file
     behavior: domain
     format: text
     path: /etc/mihomo/lists/home-domains.txt
-  home-cidr:
-    type: file
-    behavior: ipcidr
-    format: text
-    path: /etc/mihomo/lists/home-cidr.txt
   # Публичные списки MetaCubeX/meta-rules-dat (бинарный .mrs, раз в сутки, качаются напрямую).
   # Не скачались — mihomo пишет ошибку в журнал и работает без них (РФ уйдёт в Default).
   category-ru:
@@ -213,10 +207,8 @@ rules:
   - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
   # работа → через wt0 (на этапе 2+ в TUN сюда почти ничего не дойдёт: подсети исключены выше)
   - RULE-SET,work-domains,work-wt0
-  - RULE-SET,work-cidr,work-wt0,no-resolve
   # дом → домашний NetBird (SOCKS). Выше 10.0.0.0/8 и 100.64.0.0/10: его диапазон может лежать внутри
   - RULE-SET,home-domains,netbird-home
-  - RULE-SET,home-cidr,netbird-home,no-resolve
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR,100.64.0.0/10,work-wt0,no-resolve
   # только через VPN (иначе отказ). Выше РФ: явный личный список важнее общего

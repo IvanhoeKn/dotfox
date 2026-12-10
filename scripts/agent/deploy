@@ -1,8 +1,6 @@
 #!/bin/sh
 # Раскатать master на Vivobook (segfault) по очереди: параллельные `make install` друг другу мешают.
-# После установки возвращает временный kill switch, если включён перехват (TUN) — make install его
-# выключает, пока этап 2 VPN не сделан постоянным (backlog п. 32). Без TUN kill switch не трогаем:
-# он закрыл бы интернет.
+# VPN-стек (TUN, DNS через mihomo, kill switch) постоянный и описан в файлах — make install его не выключает.
 #   scripts/agent/deploy            # make install MACHINE=vivobook
 #   scripts/agent/deploy secrets    # make secrets
 set -eu
@@ -10,7 +8,4 @@ target=${1:-install}
 case "$target" in install) cmd="make install MACHINE=vivobook" ;; secrets) cmd="make secrets" ;; *) echo "install|secrets" >&2; exit 2 ;; esac
 exec ssh -o ServerAliveInterval=15 segfault "flock -w 3600 /tmp/dotfiles-deploy.lock sh -c '
   cd ~/work/dotfiles && git pull -q --ff-only && $cmd > /tmp/dotfiles-$target.log 2>&1; rc=\$?
-  if sudo netguard-try status 2>/dev/null | grep -q \"TUN: включён\"; then
-    sudo netguard-try ks-on >/dev/null 2>&1; sudo netguard-try confirm >/dev/null 2>&1
-  fi
   echo \"$target rc=\$rc (лог: segfault:/tmp/dotfiles-$target.log)\"; exit \$rc'"

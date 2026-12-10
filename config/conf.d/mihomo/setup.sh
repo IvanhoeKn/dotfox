@@ -20,7 +20,9 @@ XD_SHA256=c99b71a5bf48898d14ed7fdb71866938abe66cb4b7950e18e3162557a1b40c53
 XD_URL=https://github.com/MetaCubeX/metacubexd/releases/download/v$XD_VERSION/compressed-dist.tgz
 XD_DIR=/usr/local/share/metacubexd
 
-LISTS="vpn-only work-domains work-cidr home-domains home-cidr"
+LISTS="vpn-only work-domains home-domains"
+# Списки подсетей (work-cidr, home-cidr) больше не нужны: подсети берёт реестр netguard из живых маршрутов.
+OLD_LISTS="work-cidr home-cidr"
 HERE=$(dirname "$(readlink -f "$0")")
 restart=0
 
@@ -92,6 +94,13 @@ for name in $LISTS; do
 		sudo install -m 0644 "$src" "$dst"
 		echo "mihomo: список $name ← ${src##*/}"
 		restart=1
+	fi
+done
+
+for name in $OLD_LISTS; do
+	if [ -e "/etc/mihomo/lists/$name.txt" ]; then
+		sudo rm -f "/etc/mihomo/lists/$name.txt"
+		echo "mihomo: список $name убран (подсети теперь из реестра netguard)"
 	fi
 done
 

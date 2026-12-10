@@ -4,10 +4,11 @@
 #     mihomo, конфликты адресов (ничего не вписано руками);
 #   • netguard-killswitch.service + killswitch.nft — kill switch, слой 2 (nftables, живёт без mihomo);
 #   • netguard-try — «мёртвая рука»: опыты с TUN / kill switch / DNS по SSH с автооткатом через N минут.
+#   • drop-in systemd-resolved: DNS машины → mihomo.
 #
-# ЭТАП 0 — инертно: файлы лежат, юнит ВЫКЛЮЧЕН и ОСТАНОВЛЕН (mise следит, чтобы так и было),
-# netguard-try сам ничего не делает, пока его не позовут.
-# Жёсткий kill switch (этап 2, после проверки): state = "running", enabled = true — в отдельном коммите.
+# ЭТАП 2, постоянно: kill switch жёсткий (включён с загрузки, до сети), DNS через mihomo.
+# Мягкий режим (только группа VPN без DIRECT в mihomo) = в записи netguard-killswitch ниже state = "stopped",
+# enabled = false (можно в слое машины: запись с тем же ключом правее заменяет эту целиком).
 
 [bootstrap.packages]
 "apt:nftables" = "latest"
@@ -48,15 +49,26 @@ state = "running"
 enabled = true
 on_change = "restart"
 
+[bootstrap.directories."/etc/systemd/resolved.conf.d"]
+mode = "0755"
+
+[bootstrap.files."/etc/systemd/resolved.conf.d/60-mihomo.conf"]
+source = "resolved-mihomo.conf"
+template = true       # {{ vars.mihomo_dns_listen }} — из mihomo/mise.vpn.toml
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["systemd-resolved"]
+
 [bootstrap.files."/usr/local/sbin/netguard-try"]
 source = "netguard-try"
 owner = "root"
 group = "root"
 mode = "0755"
 
-# Выключен и остановлен. on_change = "none": правка файлов НЕ запускает и не перезапускает юнит
-# (notify выше нужен только затем, чтобы mise принял ещё не существующий юнит в том же прогоне).
+# Жёсткий режим. Правка правил → перезапуск юнита: таблица пересоздаётся атомарно, наборы заполняет
+# ExecStartPost (netguard sync) — SSH из локалки переживает это за доли секунды.
 [bootstrap.services.netguard-killswitch]
-state = "stopped"
-enabled = false
-on_change = "none"
+state = "running"
+enabled = true
+on_change = "restart"
