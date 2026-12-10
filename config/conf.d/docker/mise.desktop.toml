@@ -25,16 +25,15 @@
 #   netpool: один /16 из 172.16.0.0/12, свободный от списков VPN (mihomo lists/*-cidr — потом из
 #   1Password) и живых маршрутов (Wi-Fi, NetBird), кусками /24, без запасного 192.168.0.0/16 Docker'а.
 #   Сторож netpool-watch на каждое изменение маршрутов проверяет пересечение и шлёт уведомление.
-# • ⚠️ Kill switch (netguard/killswitch.nft) висит только на хуке output. Транзит контейнеров его не
-#   проходит: упал mihomo (его nftables-таблица и ip rule исчезли) — контейнеры пойдут в интернет напрямую
-#   через MASQUERADE Docker. Нужна цепочка forward в netguard (предложение — в отчёте, файл не правлен).
+# • Kill switch (netguard/killswitch.nft) закрывает и транзит: цепочка forward. Упал mihomo — контейнеры
+#   не выходят в интернет напрямую через MASQUERADE Docker (проверено 2026-12-10).
 # • Правила Docker (iptables-nft: таблицы ip filter / ip nat) и mihomo/netguard (свои таблицы inet)
 #   не пересекаются. Нельзя: включать nftables.service со стоковым /etc/nftables.conf — там
 #   `flush ruleset`, он снесёт таблицы Docker и mihomo. Бэкенд firewall-backend=nftables у Docker 29
 #   экспериментальный — не включаем.
-# • DNS контейнеров: Docker берёт апстримы systemd-resolved (не 127.x). Адрес роутера (192.168.x) —
-#   в исключениях TUN, такой DNS пойдёт мимо mihomo. На этапе 2 (TUN включён) решить: "dns" в daemon.json
-#   на публичный адрес (его перехватит dns-hijack mihomo) — ❓ проверить на машине.
+# • DNS контейнеров: без "dns" Docker берёт апстримы resolved — роутер, он в исключениях TUN, и kill switch
+#   такой запрос режет. netpool пишет "dns": адрес на той стороне TUN (198.18.0.2), его перехватывает
+#   dns-hijack mihomo (проверено спайком 2026-12-10: перехват срабатывает на любой адрес).
 
 [bootstrap.apt.sources.docker]
 uris = "https://download.docker.com/linux/debian"
@@ -66,11 +65,11 @@ fingerprint = "9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"
 [bootstrap.groups.docker]
 system = true
 
-# Пул адресов Docker не вписан руками: его выбирает netpool (см. сам скрипт) из того же реестра,
-# что у VPN-стека. Хук — после пакетов (нужен python3); при первом прогоне dockerd стартует со своим
-# 172.17.0.0/16, netpool сразу пишет daemon.json и перезапускает Docker (контейнеров ещё нет).
-# Есть запущенные контейнеры — перезапуск откладывается до следующего make install.
-[bootstrap.hooks.post-packages]
+# Пул адресов и DNS Docker не вписаны руками: их выбирает netpool (см. сам скрипт) по реестру сетей netguard
+# и конфигу mihomo. Хук — последним (final): к этому моменту уже лежат новый конфиг mihomo и реестр. При первом
+# прогоне dockerd стартует со своим 172.17.0.0/16, netpool сразу пишет daemon.json и перезапускает Docker
+# (контейнеров ещё нет). Есть запущенные контейнеры — перезапуск откладывается до следующего make install.
+[bootstrap.hooks.final]
 description = "docker: пул подсетей без пересечений с сетями машины и VPN (netpool)"
 run = 'python3 -I "$HOME/.config/mise/conf.d/docker/netpool" apply'
 

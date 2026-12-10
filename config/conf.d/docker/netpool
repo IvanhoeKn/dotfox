@@ -4,11 +4,15 @@
 Пул руками не вписан: он выбирается из свободного места в 172.16.0.0/12. Этот диапазон mihomo
 не пускает в TUN, а kill switch пропускает как локальный, так что сети контейнеров с ними стыкуются сами.
 
-Что считается занятым (один реестр — те же источники, что у VPN-стека):
-  * личные списки подсетей VPN: /etc/mihomo/lists/{work,home}-cidr.txt — их ставит mihomo/setup.sh
-    из lists/*.local.txt (потом — из 1Password), и сами исходники lists/*-cidr.local.txt в чекауте;
-  * все живые маршруты машины (Wi-Fi, NetBird wt0 и пришедшие по нему маршруты, …), кроме своих
-    (docker0, br-*, veth*), TUN mihomo (Meta) и маршрутов по умолчанию.
+Что считается занятым — один реестр с VPN-стеком:
+  * /run/netguard/state.json (реестр сетей netguard, слой vpn): сеть Wi-Fi, NetBird и его маршруты, выходы VPN —
+    всё, кроме самого Docker;
+  * нет реестра (машина без слоя vpn) — живые маршруты машины, кроме своих (docker0, br-*, veth*), TUN mihomo
+    (Meta) и маршрутов по умолчанию.
+
+DNS контейнеров: при TUN mihomo (`tun.enable: true` в /etc/mihomo/dotfiles.yaml) — адрес на той стороне TUN
+(198.18.0.2 при адресе TUN по умолчанию 198.18.0.1/30): mihomo перехватывает его (dns-hijack), и он не попадает
+в исключения TUN. Без этого Docker берёт DNS роутера, а kill switch его режет (DNS мимо mihomo).
 
 Команды:
   netpool apply   выбрать пул и записать /etc/docker/daemon.json (через sudo). Текущий пул, пока он
@@ -31,33 +35,69 @@ POOL_PREFIX = 16          # один пул /16 на машину
 SUBNET_SIZE = 24          # сети контейнеров внутри пула
 OWN_DEVS = ("docker", "br-", "veth")
 SKIP_DEVS = ("lo", "Meta")
-LIST_FILES = ["/etc/mihomo/lists/work-cidr.txt", "/etc/mihomo/lists/home-cidr.txt"]
-HOME = os.path.expanduser("~")
-LOCAL_LISTS = [
-    os.path.join(HOME, ".config/mise/conf.d/mihomo/lists/work-cidr.local.txt"),
-    os.path.join(HOME, ".config/mise/conf.d/mihomo/lists/home-cidr.local.txt"),
-]
+STATE_JSON = "/run/netguard/state.json"
+MIHOMO_CONF = "/etc/mihomo/dotfiles.yaml"
+TUN_DEFAULT = "198.18.0.1/30"     # адрес TUN mihomo по умолчанию (tun.inet4-address)
 
 
-def read_lists():
-    """(сеть, откуда) из списков VPN; строки — CIDR, '#' — комментарий."""
+def reserved_from_state(doc):
+    """(сеть, откуда) из реестра netguard: все элементы, кроме самого Docker; только IPv4."""
     out = []
-    for path in LIST_FILES + LOCAL_LISTS:
-        try:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.split("#", 1)[0].strip()
-                    if not line:
-                        continue
-                    try:
-                        net = ipaddress.ip_network(line, strict=False)
-                    except ValueError:
-                        continue
-                    if net.version == 4:
-                        out.append((net, os.path.basename(path)))
-        except OSError:
-            pass
+    for e in doc.get("elements", []):
+        if e.get("kind") == "docker":
+            continue
+        for n in e.get("nets", []):
+            try:
+                net = ipaddress.ip_network(n, strict=False)
+            except ValueError:
+                continue
+            if net.version == 4:
+                out.append((net, e.get("id", "?")))
     return out
+
+
+def read_state():
+    try:
+        with open(STATE_JSON, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def mihomo_dns(text):
+    """Адрес DNS для контейнеров по конфигу mihomo (текст YAML) или None, если TUN выключен/нет конфига.
+    Разбор построчный (без PyYAML): ключи секции tun — с отступом под строкой `tun:`."""
+    if not text:
+        return None
+    enabled, addr, in_tun = False, TUN_DEFAULT, False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[0].isspace():
+            in_tun = line.split("#", 1)[0].strip() == "tun:"
+            continue
+        if in_tun:
+            key, _, val = line.split("#", 1)[0].strip().partition(":")
+            val = val.strip()
+            if key == "enable":
+                enabled = val == "true"
+            elif key == "inet4-address" and val:
+                addr = val.strip("[]'\" ").split(",")[0].strip("'\" ")
+    if not enabled:
+        return None
+    try:
+        iface = ipaddress.ip_interface(addr)
+    except ValueError:
+        return None
+    return str(iface.ip + 1)
+
+
+def read_mihomo_conf():
+    try:
+        with open(MIHOMO_CONF, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
 
 
 def read_routes():
@@ -86,7 +126,8 @@ def read_routes():
 
 
 def reserved():
-    return read_lists() + read_routes()
+    doc = read_state()
+    return reserved_from_state(doc) if doc is not None else read_routes()
 
 
 def current_pool():
@@ -102,8 +143,8 @@ def conflicts(pool, busy):
     return [(n, src) for n, src in busy if n.overlaps(pool)]
 
 
-def pick(busy):
-    cur = current_pool()
+def pick(busy, current=None):
+    cur = current if current is not None else current_pool()
     if cur is not None and cur.subnet_of(SPACE) and not conflicts(cur, busy):
         return cur
     # 172.17 первым — так Docker делает по умолчанию; 172.16 последним (его часто берут офисные сети)
@@ -115,10 +156,11 @@ def pick(busy):
     return None
 
 
-def render(pool):
-    return json.dumps({
-        "default-address-pools": [{"base": str(pool), "size": SUBNET_SIZE}],
-    }, indent=2) + "\n"
+def render(pool, dns):
+    doc = {"default-address-pools": [{"base": str(pool), "size": SUBNET_SIZE}]}
+    if dns:
+        doc["dns"] = [dns]
+    return json.dumps(doc, indent=2) + "\n"
 
 
 def containers_running():
@@ -132,7 +174,7 @@ def cmd_apply():
     if pool is None:
         print("netpool: в 172.16.0.0/12 нет свободного /16 — пул Docker не меняю", file=sys.stderr)
         return 1
-    new = render(pool)
+    new = render(pool, mihomo_dns(read_mihomo_conf()))
     try:
         with open(DAEMON_JSON, encoding="utf-8") as f:
             old = f.read()
@@ -143,7 +185,8 @@ def cmd_apply():
     subprocess.run(["sudo", "install", "-d", "-m", "0755", "/etc/docker"], check=True)
     subprocess.run(["sudo", "sh", "-c", f"cat > {DAEMON_JSON}.new && chmod 0644 {DAEMON_JSON}.new"
                     f" && mv {DAEMON_JSON}.new {DAEMON_JSON}"], input=new, text=True, check=True)
-    print(f"netpool: пул Docker {pool} (/{SUBNET_SIZE} на сеть) → {DAEMON_JSON}")
+    print(f"netpool: пул Docker {pool} (/{SUBNET_SIZE} на сеть), DNS {mihomo_dns(read_mihomo_conf()) or 'как у машины'}"
+          f" → {DAEMON_JSON}")
     if subprocess.run(["systemctl", "is-active", "-q", "docker"]).returncode == 0:
         if containers_running():
             print("netpool: есть запущенные контейнеры — Docker перезапущу при следующем make install",

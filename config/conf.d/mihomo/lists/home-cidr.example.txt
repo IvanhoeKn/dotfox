@@ -1,7 +1,0 @@
-# Личный список mihomo «home-cidr» — ПУСТАЯ ЗАГОТОВКА (в git). Диапазон домашнего NetBird (Settings → Networks → Network Range) и домашние подсети за ним.
-# Настоящий список — рядом, файл home-cidr.local.txt (в .gitignore, на машине в чекауте ~/work/dotfiles):
-# setup.sh кладёт его в /etc/mihomo/lists/home-cidr.txt и перезапускает mihomo.
-# Формат: одна запись в строке, «#» — комментарий. Подсети: CIDR, например «10.77.0.0/24» (одиночный адрес — «/32»).
-#
-# пример:
-# 10.77.0.0/24
