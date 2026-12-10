@@ -25,6 +25,7 @@ local armed = false
 local shownAt = 0 -- noctalia.nowMs() в момент открытия панели (для задержки против промаха)
 local openedAt = 0 -- noctalia.nowMs() в момент получения сводки
 local details = false
+local detailsHover = false
 local loadError = nil
 
 local function tr(key, subst)
@@ -234,21 +235,29 @@ function render()
 
   local body = { ui.column({ gap = 6 }, head) }
 
-  -- подробности свёрнуты
+  -- подробности свёрнуты: строка-раскрывашка вровень с текстом (у кнопки свои поля — край прыгает)
+  local discColor = if detailsHover then "on_surface" else "on_surface_variant"
   local more = {
-    ui.row({ justify = "start" }, {
-      ui.button({
-        text = if details then tr("button.hide_details") else tr("button.details"),
-        variant = "ghost",
-        controlSize = "sm",
+    ui.row({}, {
+      ui.row({
+        gap = 2,
+        align = "center",
         onClick = "onToggleDetails",
+        onHover = function(state)
+          detailsHover = state == "true"
+          render()
+        end,
+      }, {
+        ui.glyph({ name = if details then "chevron-down" else "chevron-right", size = 14, color = discColor }),
+        ui.label({ text = tr("button.details"), color = discColor }),
       }),
+      ui.spacer({ flexGrow = 1 }),
     }),
   }
   if details then
     table.insert(more, ui.column({ gap = 6, padding = 12, fill = "surface_container", radius = 6 }, detailRows()))
   end
-  table.insert(body, ui.column({ gap = 6 }, more))
+  table.insert(body, ui.column({ gap = 8 }, more))
 
   -- таймер: сколько осталось до автоматического отказа. Нейтральный: это не «важно», а справка.
   local left = remainingS()
@@ -296,6 +305,7 @@ function onOpen(context)
   decided = false
   armed = false
   details = false
+  detailsHover = false
   loadError = nil
   shownAt = noctalia.nowMs()
   panel.setNeedsFrameTick(true)
