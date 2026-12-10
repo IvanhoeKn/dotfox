@@ -19,7 +19,7 @@ MIHOMO_DNS=sb://vpn-dns/notes
 MIHOMO_EXIT_AWG_HOME=sb://awg-home/notes
 #
 # NetBird: адреса серверов управления (рабочий — имя работы, в публичный репо нельзя) → /etc/netguard/netbird.env.
-# Вход (SSO) — `sudo netbird-login work|home`.
+# Вход (SSO) — по кнопке в уведомлении (netbird-agent, план C).
 # Заметка записи — строка «management_url: https://…».
 NETBIRD_WORK=sb://netbird-work/notes
 NETBIRD_HOME=sb://netbird-home/notes

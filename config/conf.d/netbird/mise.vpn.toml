@@ -1,5 +1,6 @@
 # NetBird — клиент mesh-VPN. Слой vpn: рабочий (штатная служба, ядро, wt0) и домашний (второй экземпляр,
-# netstack) — оба в автозапуске, вход по SSO делает Сёма: sudo netbird-login work|home. План: docs/plans/2026-12-10-vpn-stack.md; схема двух аккаунтов — docs/plan.md, раздел 7.
+# netstack) — оба в автозапуске. Вход (SSO) — по кнопке: netbird-agent показывает уведомление «… ждёт входа»
+# с кнопкой «Войти» (позже — и на щите, задача 3), сессию продлевает без разрыва туннеля. План: docs/plans/2026-12-10-vpn-stack.md; схема двух аккаунтов — docs/plan.md, раздел 7.
 #
 # Репозиторий — официальный APT NetBird (docs.netbird.io/get-started/install/linux).
 # Ключ pkgs.netbird.io/debian/public.key: EFE3 7DF0 47DF 7CCD F1FC 54FA 83F7 9AD0 2977 8355
@@ -24,12 +25,11 @@ fingerprint = "EFE3 7DF0 47DF 7CCD F1FC 54FA 83F7 9AD0 2977 8355"
 #   NetworkManager ставим только на этапе 1, вместе с Сёмой у ноутбука.
 
 # Рабочий NetBird — штатная служба пакета (ядро, wt0), стартует с загрузки. Пока не вошли — висит в NeedsLogin.
-# Вход (SSO) — один раз: sudo netbird-login work.
 [bootstrap.services.netbird]
 state = "running"
 enabled = true
 
-# Домашний NetBird — второй экземпляр в netstack (SOCKS 127.0.0.1:1081 для mihomo). Вход: sudo netbird-login home.
+# Домашний NetBird — второй экземпляр в netstack (SOCKS 127.0.0.1:1081 для mihomo).
 [bootstrap.files."/etc/systemd/system/netbird-home.service"]
 source = "netbird-home.service"
 owner = "root"
@@ -42,11 +42,29 @@ state = "running"
 enabled = true
 on_change = "restart"
 
-[bootstrap.files."/usr/local/sbin/netbird-login"]
-source = "netbird-login"
+# Экземпляры (сокет, переменная адреса, флаги первого входа) — список для netbird-agent, в код не вписан.
+[bootstrap.files."/etc/netguard/netbird.toml"]
+source = "instances.toml"
+owner = "root"
+group = "root"
+mode = "0644"
+
+[bootstrap.files."/usr/local/bin/netbird-agent"]
+source = "netbird-agent"
 owner = "root"
 group = "root"
 mode = "0755"
+
+# Вход по кнопке: следит за экземплярами, «нужен вход» / «сессия заканчивается» → уведомление с кнопкой.
+# Пользовательская служба: демон NetBird 0.85 пускает пользователя сессии к входу без sudo, уведомления и
+# браузер — в его сессии.
+[bootstrap.linux.systemd.units.netbird-agent]
+description = "netbird-agent: вход в NetBird по кнопке"
+part_of = ["graphical-session.target"]
+after = ["graphical-session.target"]
+exec_start = "/usr/local/bin/netbird-agent watch"
+restart = "on-failure"
+wanted_by = ["graphical-session.target"]
 
 # Адреса серверов управления из Битвардена (только при make secrets) → /etc/netguard/netbird.env.
 [bootstrap.hooks.post-packages]

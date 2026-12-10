@@ -1,0 +1,347 @@
+#!/usr/bin/python3 -I
+"""netbird-agent — вход в NetBird по кнопке, в сессии Сёмы. dotfiles (config/conf.d/netbird) → /usr/local/bin.
+
+  netbird-agent watch            служба netbird-agent (пользовательская): следит за экземплярами NetBird, «нужен вход»
+                                 или «сессия заканчивается» → одно уведомление с кнопкой «Войти» / «Продлить»
+  netbird-agent login <id>       то, что делает кнопка (и щит, задача 3): вход или продление, ссылка — в окно входа
+  netbird-agent status [--json]  состояние экземпляров (для щита)
+
+Экземпляры — /etc/netguard/netbird.toml (из репо), адреса серверов — /etc/netguard/netbird.env (Битварден,
+make secrets). Всё делает сам демон NetBird 0.85: он пускает пользователя сессии к входу без sudo, сам решает,
+когда предупредить об истечении сессии (события session_warning за 10 и 2 мин), продлевает сессию без разрыва
+туннеля (`netbird login --extend`). Агент про Keycloak и «дом/работу» ничего не знает: ссылку входа открывает
+`sb web-login` (посредник, задача 1: окно одобрения → логин, пароль, TOTP по адресу страницы), а пока его нет —
+браузер по умолчанию. Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.6, план …-c.md (C1).
+"""
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+from datetime import datetime, timezone
+
+INSTANCES = "/etc/netguard/netbird.toml"
+ENV = "/etc/netguard/netbird.env"
+POLL = 20                    # с; опрос дешёвый (unix-сокет демона)
+LOGIN_TIMEOUT = 10 * 60      # device flow Keycloak живёт 5 мин, плюс подключение
+
+TEXT = {
+    "ru": {
+        "name.work": "Рабочий NetBird",
+        "name.home": "Домашний NetBird",
+        "login.title": "{name} ждёт входа",
+        "login.body": "Пока не войдёшь, его сеть недоступна. Остальной интернет работает.",
+        "login.action": "Войти",
+        "extend.title": "{name}: сессия заканчивается",
+        "extend.body": "Осталось {min} мин. Продли — соединение не прервётся.",
+        "extend.action": "Продлить",
+        "failed.title": "{name}: вход не завершён",
+        "failed.body": "Ссылка для входа устарела или вход отменён. Попробуй ещё раз.",
+        "nourl.title": "{name}: нет адреса сервера",
+        "nourl.body": "Адрес сервера берётся из Битвардена. Добавь его и запусти make secrets.",
+    },
+    "en": {
+        "name.work": "Work NetBird",
+        "name.home": "Home NetBird",
+        "login.title": "{name} needs sign-in",
+        "login.body": "Its network is unavailable until you sign in. The rest of the internet works.",
+        "login.action": "Sign in",
+        "extend.title": "{name}: session ending",
+        "extend.body": "{min} min left. Extend it and the connection stays up.",
+        "extend.action": "Extend",
+        "failed.title": "{name}: sign-in not finished",
+        "failed.body": "The sign-in link expired or the sign-in was cancelled. Try again.",
+        "nourl.title": "{name}: no server address",
+        "nourl.body": "The server address comes from Bitwarden. Add it and run make secrets.",
+    },
+}
+
+STATE = {"Connected": "up", "Connecting": "connecting", "NeedsLogin": "login_required",
+         "LoginFailed": "login_required", "SessionExpired": "login_required", "Idle": "down"}
+
+
+# ---------- чистая логика (тесты: netbird/tests/test_agent.py) ----------
+
+def parse_instances(text):
+    """[id] socket = …, url_key = …, up_flags = […] → список экземпляров в порядке файла."""
+    data = tomllib.loads(text)
+    out = []
+    for iid, sec in data.items():
+        if not isinstance(sec, dict) or not sec.get("socket"):
+            raise ValueError(f"{INSTANCES}: у экземпляра {iid} нет socket")
+        out.append({"id": iid, "socket": sec["socket"], "url_key": sec.get("url_key", ""),
+                    "up_flags": list(sec.get("up_flags", []))})
+    return out
+
+
+def parse_env(text):
+    env = {}
+    for line in text.splitlines():
+        m = re.match(r"^\s*([A-Z_][A-Z0-9_]*)=(.*)$", line)
+        if m:
+            env[m.group(1)] = m.group(2).strip().strip("'\"")
+    return env
+
+
+def _ts(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+def summarize(st, now):
+    """Ответ `netbird status --json` → {state, ip, session_expires_at, expiring}. expiring — срок, о котором демон
+    предупредил (событие session_warning), если он ещё впереди и совпадает с текущим сроком сессии."""
+    if not st:
+        return {"state": "unknown", "ip": "", "session_expires_at": None, "expiring": None}
+    expires = st.get("sessionExpiresAt")
+    expiring = None
+    for ev in reversed(st.get("events") or []):
+        md = ev.get("metadata") or {}
+        if md.get("session_warning") != "true":
+            continue
+        at = md.get("session_expires_at")
+        t, cur = _ts(at), _ts(expires)
+        if t and t > now and (cur is None or cur == t):
+            expiring = at
+        break
+    return {"state": STATE.get(st.get("daemonStatus"), "unknown"), "ip": st.get("netbirdIp", ""),
+            "session_expires_at": expires, "expiring": expiring}
+
+
+def decide(prev, cur):
+    """Что сделать при переходе prev → cur: уведомить (вход/продление) или закрыть уведомление. Только на переходе."""
+    prev = prev or {"state": None, "expiring": None}
+    if cur["state"] == "login_required":
+        return [] if prev["state"] == "login_required" else ["notify_login"]
+    if cur["state"] == "up":
+        if cur["expiring"] and cur["expiring"] != prev.get("expiring"):
+            return ["notify_extend"]
+        if prev["state"] == "login_required" or (prev.get("expiring") and not cur["expiring"]):
+            return ["close"]
+    return []
+
+
+def login_command(inst, env, extend):
+    sock = ["--daemon-addr", inst["socket"]]
+    if extend:
+        return ["netbird", "login", "--extend", "--no-browser"] + sock
+    url = env.get(inst["url_key"], "")
+    if not url:
+        raise ValueError("no_url")
+    return ["netbird", "up", "--no-browser"] + sock + ["--management-url", url] + inst["up_flags"]
+
+
+def find_url(text):
+    m = re.search(r"https?://\S+", text or "")
+    return m.group(0) if m else None
+
+
+def lang(env):
+    for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        v = env.get(key)
+        if v:
+            return "ru" if v.lower().startswith("ru") else "en"
+    return "en"
+
+
+def name(iid, lg):
+    return TEXT[lg].get(f"name.{iid}", iid)
+
+
+def t(lg, key, **kw):
+    return TEXT[lg][key].format(**kw)
+
+
+# ---------- машина ----------
+
+def load():
+    with open(INSTANCES, "rb") as f:
+        inst = parse_instances(f.read().decode())
+    try:
+        with open(ENV) as f:
+            env = parse_env(f.read())
+    except OSError:
+        env = {}
+    return inst, env
+
+
+def daemon_status(inst):
+    try:
+        r = subprocess.run(["netbird", "status", "--json", "--daemon-addr", inst["socket"]],
+                           capture_output=True, text=True, timeout=15)
+        return json.loads(r.stdout) if r.stdout.strip().startswith("{") else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
+def runtime_dir():
+    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "netbird-agent")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def _nid_path(iid):
+    return os.path.join(runtime_dir(), f"{iid}.nid")
+
+
+def close_notification(iid):
+    try:
+        with open(_nid_path(iid)) as f:
+            nid = f.read().strip()
+        os.unlink(_nid_path(iid))
+    except OSError:
+        return
+    subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+                    "--object-path", "/org/freedesktop/Notifications",
+                    "--method", "org.freedesktop.Notifications.CloseNotification", nid],
+                   capture_output=True, timeout=5)
+
+
+def notify(iid, title, body, action=None, on_action=None):
+    """Уведомление с кнопкой. Ждёт нажатия в своём потоке (notify-send --wait), id — чтобы потом закрыть."""
+    close_notification(iid)
+    cmd = ["notify-send", "-a", "NetBird", "-c", "x-dotfox.vpn.attention", "-i", "network-vpn", "-p"]
+    if action:
+        cmd += ["-A", f"go={action}", "--wait"]
+    cmd += [title, body]
+
+    def run():
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+            first = p.stdout.readline().strip()
+            if first.isdigit():
+                with open(_nid_path(iid), "w") as f:
+                    f.write(first)
+            rest = p.stdout.read().strip()
+            p.wait()
+            if rest == "go" and on_action:
+                on_action()
+        except OSError as e:
+            print(f"netbird-agent: уведомление не ушло ({e})", file=sys.stderr)
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    return th
+
+
+def open_login_page(url, who):
+    """Окно входа: посредник секретов (задача 1), если умеет; иначе браузер по умолчанию."""
+    sb = shutil.which("sb")
+    if sb:
+        r = subprocess.run([sb, "help"], capture_output=True, text=True, timeout=5)
+        if "web-login" in (r.stdout + r.stderr):
+            subprocess.Popen([sb, "web-login", "--url", url, "--for", who], start_new_session=True)
+            return
+    subprocess.Popen(["xdg-open", url], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def cmd_login(iid):
+    lg = lang(os.environ)
+    inst, env = load()
+    it = next((i for i in inst if i["id"] == iid), None)
+    if not it:
+        print(f"netbird-agent: нет экземпляра {iid} (есть: {', '.join(i['id'] for i in inst)})", file=sys.stderr)
+        return 2
+    nm = name(iid, lg)
+    lock = open(os.path.join(runtime_dir(), f"{iid}.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(f"netbird-agent: вход в {iid} уже идёт", file=sys.stderr)
+        return 0
+    cur = summarize(daemon_status(it), datetime.now(timezone.utc))
+    if cur["state"] == "up" and not cur["expiring"]:
+        print(f"netbird-agent: {iid} уже подключён")
+        close_notification(iid)
+        return 0
+    try:
+        cmd = login_command(it, env, extend=cur["state"] == "up")
+    except ValueError:
+        notify(iid, t(lg, "nourl.title", name=nm), t(lg, "nourl.body")).join(10)
+        return 1
+    close_notification(iid)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    opened = False
+    deadline = time.monotonic() + LOGIN_TIMEOUT
+    out = []
+    for line in p.stdout:
+        out.append(line)
+        url = find_url(line)
+        if url and not opened:
+            open_login_page(url, nm)
+            opened = True
+        if time.monotonic() > deadline:
+            p.kill()
+            break
+    rc = p.wait()
+    if rc != 0:
+        # текст ошибки демона — в журнал (без ссылок), Сёме — понятное уведомление с той же кнопкой
+        print("netbird-agent: " + re.sub(r"https?://\S+", "<url>", "".join(out[-5:])).strip(), file=sys.stderr)
+        notify(iid, t(lg, "failed.title", name=nm), t(lg, "failed.body"), t(lg, "login.action"),
+               on_action=lambda: _spawn_login(iid)).join(LOGIN_TIMEOUT)
+        return 1
+    return 0
+
+
+def _spawn_login(iid):
+    subprocess.Popen([os.path.abspath(sys.argv[0]), "login", iid], start_new_session=True)
+
+
+def cmd_watch():
+    lg = lang(os.environ)
+    inst, _ = load()
+    prev = {}
+    while True:
+        now = datetime.now(timezone.utc)
+        for it in inst:
+            iid = it["id"]
+            cur = summarize(daemon_status(it), now)
+            for act in decide(prev.get(iid), cur):
+                nm = name(iid, lg)
+                if act == "notify_login":
+                    notify(iid, t(lg, "login.title", name=nm), t(lg, "login.body"), t(lg, "login.action"),
+                           on_action=lambda i=iid: _spawn_login(i))
+                elif act == "notify_extend":
+                    left = max(1, round((_ts(cur["expiring"]) - now).total_seconds() / 60))
+                    notify(iid, t(lg, "extend.title", name=nm), t(lg, "extend.body", min=left),
+                           t(lg, "extend.action"), on_action=lambda i=iid: _spawn_login(i))
+                elif act == "close":
+                    close_notification(iid)
+            if cur["state"] != "unknown":
+                prev[iid] = cur
+        time.sleep(POLL)
+
+
+def cmd_status(as_json):
+    inst, _ = load()
+    now = datetime.now(timezone.utc)
+    out = [dict(id=f"netbird:{i['id']}", **summarize(daemon_status(i), now)) for i in inst]
+    if as_json:
+        print(json.dumps(out, ensure_ascii=False))
+    else:
+        for s in out:
+            print(f"{s['id']:16} {s['state']:15} {s['ip'] or '-':18} {s['session_expires_at'] or ''}")
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "watch":
+        return cmd_watch()
+    if len(argv) == 3 and argv[1] == "login":
+        return cmd_login(argv[2])
+    if len(argv) >= 2 and argv[1] == "status":
+        return cmd_status("--json" in argv)
+    print(__doc__.split("\n\n")[0], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

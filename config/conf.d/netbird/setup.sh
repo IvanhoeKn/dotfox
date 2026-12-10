@@ -1,8 +1,17 @@
 #!/bin/sh
-# netbird: адреса серверов управления из Битвардена → /etc/netguard/netbird.env (root 0600) для netbird-login.
+# netbird: адреса серверов управления из Битвардена → /etc/netguard/netbird.env (root:<группа Сёмы> 0640) для
+# netbird-agent (вход по кнопке идёт в его сессии: адрес нужен при первом входе; это его же сервер).
 # NETBIRD_WORK / NETBIRD_HOME — заметки записей netbird-work / netbird-home, строка «management_url: https://…»
 # (есть только при `make secrets`, config/refs/vpn.refs); без них файл не трогается. Значения не печатаются.
 set -eu
+ENVF=/etc/netguard/netbird.env
+GROUP=$(id -gn)
+# консольный вход заменён кнопкой (netbird-agent) — старую команду убрать
+[ -e /usr/local/sbin/netbird-login ] && sudo rm -f /usr/local/sbin/netbird-login
+# права на файл — и при обычном make install (файл мог остаться 0600 root:root от прошлых версий)
+if sudo test -f "$ENVF" && [ "$(sudo stat -c '%G %a' "$ENVF")" != "$GROUP 640" ]; then
+	sudo chgrp "$GROUP" "$ENVF" && sudo chmod 0640 "$ENVF"
+fi
 [ -n "${NETBIRD_WORK:-}${NETBIRD_HOME:-}" ] || exit 0
 # Заметка — строго «management_url: https://…». Опечатка в ключе или лишняя строка — ошибка с именем ключа
 # (значения не печатаются), адрес не обновляется: утилита не угадывает.
@@ -27,7 +36,7 @@ if [ -n "${NETBIRD_WORK:-}" ]; then work=$(url netbird-work "$NETBIRD_WORK") || 
 if [ -n "${NETBIRD_HOME:-}" ]; then home=$(url netbird-home "$NETBIRD_HOME") || rc=1; fi
 [ "$rc" = 0 ] || exit 1
 new=$(printf "NETBIRD_WORK_URL='%s'\nNETBIRD_HOME_URL='%s'\n" "$work" "$home")
-if [ "$(sudo cat /etc/netguard/netbird.env 2>/dev/null || true)" != "$new" ]; then
-	printf '%s\n' "$new" | sudo sh -c 'umask 077; install -d -m 0755 /etc/netguard; cat > /etc/netguard/netbird.env.new && mv /etc/netguard/netbird.env.new /etc/netguard/netbird.env'
+if [ "$(sudo cat "$ENVF" 2>/dev/null || true)" != "$new" ]; then
+	printf '%s\n' "$new" | sudo sh -c "umask 077; install -d -m 0755 /etc/netguard; cat > $ENVF.new && chgrp $GROUP $ENVF.new && chmod 0640 $ENVF.new && mv $ENVF.new $ENVF"
 	echo "netbird: адреса серверов обновлены из Битвардена"
 fi

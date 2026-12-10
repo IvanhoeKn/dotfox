@@ -1,0 +1,16 @@
+# dotfiles (config/conf.d/netbird) → /etc/netguard/netbird.toml — экземпляры NetBird на машине.
+# Читают: netbird-agent (вход по кнопке, состояние для щита). id — имя в командах (netbird-agent login <id>)
+# и в щите (netbird:<id>); название в уведомлениях — из переводов агента по id, иначе сам id.
+#   socket    — сокет управления демона (--daemon-addr)
+#   url_key   — переменная с адресом сервера управления в /etc/netguard/netbird.env (Битварден, make secrets)
+#   up_flags  — что ещё передать при первом входе (netbird up)
+
+[work]   # штатная служба пакета: ядро, интерфейс wt0, маршруты и DNS от админов
+socket = "unix:///var/run/netbird.sock"
+url_key = "NETBIRD_WORK_URL"
+
+[home]   # netbird-home.service: netstack, только SOCKS 127.0.0.1:1081 для mihomo
+socket = "unix:///var/run/netbird-home.sock"
+url_key = "NETBIRD_HOME_URL"
+# 51820 занят рабочим; DNS машины не трогать (DNS задаётся отдельно — vpn-dns)
+up_flags = ["--wireguard-port", "51821", "--disable-dns"]

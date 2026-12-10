@@ -3,7 +3,7 @@
 # docs/specs/2026-12-10-vpn-permanent-design.md §4.5): режим netstack (без интерфейса в ядре, маршруты и DNS
 # машины не трогает), наружу — только SOCKS5 127.0.0.1:1081, им пользуется mihomo (выход netbird-home).
 # Своё состояние (/var/lib/netbird-home), свой сокет управления, свой журнал.
-# Вход (SSO, один раз): sudo netbird-login home. Статус: sudo netbird status --daemon-addr unix:///var/run/netbird-home.sock
+# Вход (SSO) — по кнопке (netbird-agent login home). Статус: netbird status --daemon-addr unix:///var/run/netbird-home.sock
 [Unit]
 Description=NetBird (дом, netstack, SOCKS 127.0.0.1:1081)
 After=network-online.target mihomo.service
