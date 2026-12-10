@@ -1,0 +1,47 @@
+# Яндекс Музыка — лёгкий клиент yamusic-rs (Rust + Slint, без Electron), СВОЯ сборка с патчем
+# «команды снаружи» для виджета и горячих клавиш (docs/backlog.md п. 31).
+# Исследование: ~/yt-notes/research/yamusic/README.md, патч: ~/yt-notes/research/yamusic/patch/README.md.
+#
+# Откуда: github.com/SpolzerMod/yamusic-rs, тег v1.2.1 + patches/yamusic-rs-external-commands.patch.
+# Собирается в Docker-контейнере rust:…-slim-trixie (setup.sh → build.sh), ставится .deb-пакетом
+# yamusic-rs версии 1.2.1+dotfox1. Сам не обновляется (самообновление в клиенте только для Windows):
+# новый релиз — поменять тег/коммит/версию в setup.sh.
+#
+# Команды (работают и при закрытом, и при открытом клиенте; второй процесс шлёт команду в сокет и выходит):
+#   yamusic-rs --wave [сиды]   «Моя волна» (settingMoodEnergy:calm, activity:workout, genre:rock, …)
+#   yamusic-rs --liked         «Мне нравится» с начала
+#   yamusic-rs --like | --unlike | --toggle-like
+#   MPRIS: плеер yamusic_rs, лайк текущего трека — xesam:userRating (1/0).
+#
+# Вход в аккаунт Яндекса — руками, один раз. Токен клиент кладёт в Secret Service (связку ключей);
+# её на машине пока нет (тот же ❓, что у bitwarden/ и claude-desktop/) → токен лежит открытым текстом
+# в ~/.config/yamusic-rs/config.json.
+#
+# Удалить: убрать папку → `sudo apt remove yamusic-rs` (+ ~/.config/yamusic-rs — вход и настройки,
+# ~/.cache/yamusic-rs — кеш); образ сборки: `sudo docker rmi rust:1.100.1-slim-trixie`.
+
+[bootstrap.packages]
+# Depends .deb (Cargo.toml [package.metadata.deb] + $auto): X11/Wayland/xkbcommon winit открывает
+# во время работы, ALSA/fontconfig/freetype — по ссылкам из бинарника. apt доставит их и сам при
+# установке файла; перечислены, чтобы `make check` показывал заранее.
+"apt:libasound2t64" = "latest"
+"apt:libfontconfig1" = "latest"
+"apt:libfreetype6" = "latest"
+"apt:libwayland-client0" = "latest"
+"apt:libwayland-cursor0" = "latest"
+"apt:libxkbcommon0" = "latest"
+"apt:libxkbcommon-x11-0" = "latest"
+"apt:libx11-6" = "latest"
+"apt:libx11-xcb1" = "latest"
+"apt:libxcursor1" = "latest"
+"apt:libxrandr2" = "latest"
+"apt:libxi6" = "latest"
+"apt:libxcb1" = "latest"
+"apt:libxcb-shm0" = "latest"
+"apt:git" = "latest"   # клон тега для сборки
+
+# Сборка и установка (идемпотентно: стоит 1.2.1+dotfox1 или новее — ничего не делает).
+# Docker ставит модуль docker/ (тот же слой desktop). ~/.config/mise — симлинк на config/ репо.
+[bootstrap.hooks.post-packages]
+description = "yamusic-rs: своя сборка (тег + патч) в Docker → .deb, только если нет или старее"
+run = 'sh "$HOME/.config/mise/conf.d/yamusic/setup.sh"'
