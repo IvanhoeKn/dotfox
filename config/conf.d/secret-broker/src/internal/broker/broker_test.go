@@ -93,6 +93,7 @@ const pol = `
 [defaults]
 action = "ask"
 grant_ttl = "15m"
+grant_max = "12h"
 timeout = "%TIMEOUT%"
 locked_wait = "%LOCKED%"
 
@@ -563,5 +564,47 @@ func TestQuietWindowWhenRequesterNotFocused(t *testing.T) {
 	}
 	if s := <-got; !s.Quiet {
 		t.Fatal("summary.quiet")
+	}
+}
+
+// «Не спрашивать снова в этом терминале»: каждое использование продлевает разрешение (как сессия
+// 1Password CLI), но не дальше grant_max.
+func TestGrantSlidesAndIsCapped(t *testing.T) {
+	e := setup(t, "60s")
+	base := time.Now()
+	at := func(d time.Duration) { e.srv.Now = func() time.Time { return base.Add(d) } }
+	e.ui.answer = e.decide(proto.AllowTTL)
+	if r := e.get(t, "env", "sb://mihomo-api/password"); !r.OK {
+		t.Fatal(r.Error)
+	}
+	e.ui.answer = e.decide(proto.Deny)
+	for _, d := range []time.Duration{10 * time.Minute, 24 * time.Minute, 38 * time.Minute} {
+		at(d)
+		if r := e.get(t, "env", "sb://mihomo-api/password"); !r.OK {
+			t.Fatalf("+%v: grant should still be alive (used recently): %s", d, r.Error)
+		}
+	}
+	// 15 минут без использования — спросит снова
+	at(54 * time.Minute)
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.OK {
+		t.Fatal("idle grant used")
+	}
+
+	// потолок: grant_max = 20m — даже при частом использовании
+	raw, _ := os.ReadFile(filepath.Join(e.dir, "policy.toml"))
+	os.WriteFile(filepath.Join(e.dir, "policy.toml"), []byte(strings.Replace(string(raw), `grant_max = "12h"`, `grant_max = "20m"`, 1)), 0o600)
+	at(0)
+	e.ui.answer = e.decide(proto.AllowTTL)
+	if r := e.get(t, "env", "sb://keycloak-corp/password"); !r.OK {
+		t.Fatal(r.Error)
+	}
+	e.ui.answer = e.decide(proto.Deny)
+	at(10 * time.Minute)
+	if r := e.get(t, "env", "sb://keycloak-corp/password"); !r.OK {
+		t.Fatal("+10m: grant should be alive")
+	}
+	at(21 * time.Minute)
+	if r := e.get(t, "env", "sb://keycloak-corp/password"); r.OK {
+		t.Fatal("grant outlived grant_max")
 	}
 }

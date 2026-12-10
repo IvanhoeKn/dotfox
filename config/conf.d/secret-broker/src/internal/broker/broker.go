@@ -124,7 +124,8 @@ type pendingReq struct {
 }
 
 type grant struct {
-	expires time.Time
+	expires time.Time // продлевается при каждом использовании
+	hardEnd time.Time // дальше не продлевается
 	anchor  peer.Process
 	item    string
 	field   string
@@ -145,7 +146,7 @@ type Summary struct {
 	CommandName string        `json:"command_name"` // в какую команду уйдут значения (имя бинарника)
 	Reason      string        `json:"reason,omitempty"`
 	Rule        string        `json:"rule"`
-	GrantTTL    int           `json:"grant_ttl_s"` // 0 — кнопки «на N минут» нет
+	GrantTTL    int           `json:"grant_ttl_s"` // 0 — переключателя «не спрашивать в этом терминале» нет
 	Timeout     int           `json:"timeout_s"`
 	ExpiresIn   int           `json:"expires_in_s"`
 	Queue       int           `json:"queue"`     // сколько ещё ждут после этого
@@ -438,8 +439,15 @@ func (s *Server) get(ctx context.Context, cfg *policy.Config, p *peer.Peer, req 
 		if w.dec.Action == policy.Allow {
 			continue
 		}
-		g, ok := s.grants[grantKey(who, p.Anchor, w.r, req.Delivery)]
+		k := grantKey(who, p.Anchor, w.r, req.Delivery)
+		g, ok := s.grants[k]
 		if ok && now.Before(g.expires) && peer.Alive(s.ProcRoot, g.anchor) {
+			// пользуются — продлеваем, но не дальше потолка
+			g.expires = now.Add(w.dec.GrantTTL)
+			if g.expires.After(g.hardEnd) {
+				g.expires = g.hardEnd
+			}
+			s.grants[k] = g
 			usedGrant = true
 			continue
 		}
@@ -467,9 +475,11 @@ func (s *Server) get(ctx context.Context, cfg *policy.Config, p *peer.Peer, req 
 			decision = "allow_ttl"
 			entry.TTL = int(ttl.Seconds())
 			s.mu.Lock()
+			now := s.now()
 			for _, w := range ask {
 				s.grants[grantKey(who, p.Anchor, w.r, req.Delivery)] = grant{
-					expires: s.now().Add(ttl), anchor: p.Anchor, item: w.r.Item, field: w.r.Field, who: who.Name,
+					expires: now.Add(ttl), hardEnd: now.Add(cfg.Policy.Defaults.GrantMax.Duration),
+					anchor: p.Anchor, item: w.r.Item, field: w.r.Field, who: who.Name,
 				}
 			}
 			s.mu.Unlock()
@@ -859,7 +869,7 @@ func (s *Server) approver(cfg *policy.Config, req proto.Request) proto.Response 
 		case proto.AllowOnce, proto.Deny:
 		case proto.AllowTTL:
 			if ttl <= 0 {
-				return fail("bad_request", "для этого запроса нет варианта «на время»")
+				return fail("bad_request", "для этого запроса нельзя «не спрашивать снова»")
 			}
 		default:
 			return fail("bad_request", "решение: allow_once, allow_ttl или deny")

@@ -89,8 +89,12 @@ type Rule struct {
 }
 
 type Defaults struct {
-	Action      string   `toml:"action"`
+	Action string `toml:"action"`
+	// «Не спрашивать снова в этом терминале»: разрешение живёт, пока им пользуются (каждое
+	// использование продлевает на grant_ttl), но не дольше grant_max и не дольше вкладки терминала —
+	// как авторизация 1Password CLI (10 минут без использования, 12 часов максимум).
 	GrantTTL    Duration `toml:"grant_ttl"`
+	GrantMax    Duration `toml:"grant_max"`
 	Timeout     Duration `toml:"timeout"`
 	AllowStdout bool     `toml:"allow_stdout"`
 	// Экран заблокирован — окна не видно: таймер стоит, запрос ждёт разблокировки, но не дольше этого.
@@ -174,10 +178,13 @@ func (c *Config) validate() error {
 		return fmt.Errorf("policy.toml: defaults.action %q: нужно allow, ask или deny", p.Defaults.Action)
 	}
 	if p.Defaults.GrantTTL.Duration == 0 {
-		p.Defaults.GrantTTL.Duration = 15 * time.Minute
+		p.Defaults.GrantTTL.Duration = 10 * time.Minute
+	}
+	if p.Defaults.GrantMax.Duration == 0 {
+		p.Defaults.GrantMax.Duration = 12 * time.Hour
 	}
 	if p.Defaults.Timeout.Duration == 0 {
-		p.Defaults.Timeout.Duration = 60 * time.Second
+		p.Defaults.Timeout.Duration = 5 * time.Minute
 	}
 	if p.Defaults.LockedWait.Duration == 0 {
 		p.Defaults.LockedWait.Duration = 30 * time.Minute

@@ -3,10 +3,10 @@
   "and": " and ",
   "loading": "Loading the request…",
   "title": {
-    "one": "{who} wants access to {item}",
+    "one": "{who} wants to use “{item}”",
     "many": {
-      "one": "{who} wants access to {n} item",
-      "other": "{who} wants access to {n} items"
+      "one": "{who} wants to use {n} item",
+      "other": "{who} wants to use {n} items"
     }
   },
   "requester": {
@@ -15,8 +15,11 @@
     "codex": "Codex",
     "make-secrets": "Dotfiles setup"
   },
+  "item": {
+    "sb-selftest": "Self-test",
+    "sb-selftest-ask": "Self-test"
+  },
   "who": {
-    "ssh_from": "A command over SSH from {host}",
     "ssh": "A command over SSH",
     "background": "Background command {name}",
     "unknown": "An unknown program"
@@ -51,27 +54,22 @@
   "reason": {
     "quoted": "“{text}”"
   },
+  "remember": "Don’t ask again in this terminal",
+  "details": "Details",
   "fact": {
     "command": "Command",
     "cwd": "Folder",
+    "from": "From",
     "program": "Program",
-    "chain": "Process chain",
-    "ssh": "SSH",
-    "ssh_from": "from {host}",
-    "item": "Item",
-    "rule": "Rule",
     "coalesced": "Identical requests"
   },
-  "timer": "Denied in {s} s if you don’t answer",
-  "queue": "{n} more waiting",
+  "from": {
+    "ssh": "SSH, {host}",
+    "terminal": "Terminal {name}"
+  },
   "button": {
     "allow": "Allow",
-    "allow_ttl": {
-      "one": "For {n} Minute",
-      "other": "For {n} Minutes"
-    },
     "deny": "Deny",
-    "details": "Details",
     "close": "Close"
   },
   "error": {
