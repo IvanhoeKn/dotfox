@@ -194,6 +194,21 @@ class NetbirdHome(unittest.TestCase):
         self.assertEqual(ng.render_sets([home, work], cs).home, [])
 
 
+class NetbirdHosts(unittest.TestCase):
+    def test_hosts_from_status(self):
+        st = {"management": {"url": "https://nb.example.org:443"}, "signal": {"url": "https://signal.example.org:443"},
+              "relays": {"details": [{"uri": "stun:stun.example.org:3478"},
+                                     {"uri": "turn:turn.example.org:3478?transport=udp"},
+                                     {"uri": "rels://relay.example.net:443"},
+                                     {"uri": "stun:192.0.2.10:3478"}]}}
+        self.assertEqual(ng.netbird_hosts(st), ["nb.example.org", "relay.example.net", "signal.example.org",
+                                                "stun.example.org", "turn.example.org"])
+
+    def test_empty(self):
+        self.assertEqual(ng.netbird_hosts(None), [])
+        self.assertEqual(ng.netbird_hosts({"management": {"url": ""}}), [])
+
+
 class Render(unittest.TestCase):
     def test_render_nft_empty(self):
         self.assertEqual(ng.render_nft(ng.Sets([], [], [])).strip().splitlines(),

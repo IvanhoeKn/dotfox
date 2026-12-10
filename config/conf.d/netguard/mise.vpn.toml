@@ -24,6 +24,7 @@ mode = "0755"
 
 [bootstrap.files."/etc/netguard/killswitch.nft"]
 source = "killswitch.nft"
+template = true       # {{ vars.mihomo_output_mark }} — из mihomo/mise.vpn.toml
 owner = "root"
 group = "root"
 mode = "0644"

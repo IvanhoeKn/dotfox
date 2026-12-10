@@ -59,6 +59,7 @@ dns:
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter-mode: rule
   fake-ip-filter:                      # кому отдаём настоящие адреса, а не 198.18.x.x
+    - RULE-SET,netbird-domains,real-ip # серверы NetBird (реестр netguard): к ним NetBird ходит мимо TUN
     - RULE-SET,work-domains,real-ip    # рабочие имена — их резолвит DNS рабочего NetBird
     - RULE-SET,home-domains,real-ip
     - RULE-SET,category-ru,real-ip     # РФ-сайты: настоящие адреса (гео-проверки, правила по IP)
@@ -88,6 +89,9 @@ tun:
   device: Meta
   auto-route: true
   auto-redirect: true            # nftables, Linux
+  # отметка соединений «мимо TUN» (как у умолчания mihomo); ей же kill switch выпускает NetBird напрямую —
+  # одно значение: vars.mihomo_output_mark в mihomo/mise.vpn.toml
+  auto-redirect-output-mark: {{ vars.mihomo_output_mark }}
   auto-detect-interface: true    # свои исходящие mihomo привязывает к реальному интерфейсу
   strict-route: true             # чего TUN не умеет — недоступно, а не мимо (защита от утечек)
   dns-hijack:
@@ -188,6 +192,11 @@ rule-providers:
     behavior: ipcidr
     format: text
     path: /run/netguard/netbird-work-cidr.txt
+  netbird-domains:
+    type: file
+    behavior: domain
+    format: text
+    path: /run/netguard/netbird-domains.txt
   # Публичные списки MetaCubeX/meta-rules-dat (бинарный .mrs, раз в сутки, качаются напрямую).
   # Не скачались — mihomo пишет ошибку в журнал и работает без них (РФ уйдёт в Default).
   category-ru:

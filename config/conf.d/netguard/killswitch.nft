@@ -109,6 +109,15 @@ table inet netguard {
 		jump blocked
 	}
 
+	# NetBird на ядре (рабочий) метит свои пакеты 0x1BD00 и ждёт, что они пойдут прямо в Wi-Fi: прямые связи с
+	# пирами (ICE, STUN) через mihomo ломаются — mihomo подменяет адрес и порт, и остаётся только relay.
+	# Ставим соединению отметку «мимо TUN» mihomo (tun.auto-redirect-output-mark): его цепочки такие пропускают.
+	# Наружу их выпускает правило по метке NetBird в output выше. TCP (управление, signal) mihomo и так берёт сам.
+	chain netbird_direct {
+		type route hook output priority mangle - 1; policy accept;
+		meta mark & 0xffffff00 == 0x0001bd00 ct mark set {{ vars.mihomo_output_mark }}
+	}
+
 	chain blocked {
 		limit rate 6/minute burst 10 packets log prefix "netguard: " level info
 		counter

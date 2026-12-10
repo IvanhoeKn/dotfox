@@ -38,7 +38,9 @@ STATE_DIR = "/run/netguard"
 STATE_JSON = f"{STATE_DIR}/state.json"
 EXCLUDE_TXT = f"{STATE_DIR}/exclude-cidr.txt"     # rule-provider netguard-exclude в mihomo (route-exclude-address-set)
 # правила-списки mihomo: сети NetBird → их выходы (вместо вписанных 100.64.0.0/10 и т. п.)
-ROUTE_TXT = {"netbird-home-cidr": f"{STATE_DIR}/netbird-home-cidr.txt", "netbird-work-cidr": f"{STATE_DIR}/netbird-work-cidr.txt"}
+ROUTE_TXT = {"netbird-home-cidr": f"{STATE_DIR}/netbird-home-cidr.txt",
+             "netbird-work-cidr": f"{STATE_DIR}/netbird-work-cidr.txt",
+             "netbird-domains": f"{STATE_DIR}/netbird-domains.txt"}     # имена серверов NetBird → real-ip
 NETBIRD_TOML = "/etc/netguard/netbird.toml"
 DAEMON_JSON = "/etc/docker/daemon.json"
 MIHOMO_CONF = "/etc/mihomo/dotfiles.yaml"
@@ -193,6 +195,21 @@ def netbird_home_element(st, iid="home"):
         if n.prefixlen and n not in nets:
             nets.append(n)
     return Element(f"netbird:{iid}", "netbird-home", RANK["netbird-home"], nets) if nets else None
+
+
+def netbird_hosts(st):
+    """Имена серверов NetBird (управление, signal, relay, STUN/TURN) из его статуса — им mihomo отдаёт настоящие
+    адреса (fake-ip-filter): NetBird ходит к ним мимо TUN, и адрес 198.18.x ему бесполезен. IP-адреса пропускаем."""
+    if not st:
+        return []
+    uris = [(st.get("management") or {}).get("url", ""), (st.get("signal") or {}).get("url", "")]
+    uris += [d.get("uri", "") for d in ((st.get("relays") or {}).get("details") or [])]
+    hosts = set()
+    for u in uris:
+        m = re.match(r"^[a-z]+:(?://)?(?:[^@/]*@)?([^:/?\[\]]+)", u or "")
+        if m and not re.fullmatch(r"[\d.]+", m.group(1)):
+            hosts.add(m.group(1).lower())
+    return sorted(hosts)
 
 
 def _loser(x, y):
@@ -443,32 +460,38 @@ def _json_file(path):
         return None
 
 
-def netstack_elements():
-    """Экземпляры NetBird без интерфейса (netstack) из /etc/netguard/netbird.toml — по их статусу."""
+def netbird_statuses():
+    """{id: `netbird status --json`} по экземплярам из /etc/netguard/netbird.toml (None — демон не ответил)."""
     try:
         import tomllib
         with open(NETBIRD_TOML, "rb") as f:
             inst = tomllib.load(f)
     except (OSError, ValueError):
-        return []
-    out = []
+        return {}
+    out = {}
     for iid, sec in inst.items():
         try:
             r = subprocess.run(["netbird", "status", "--json", "--daemon-addr", sec["socket"]],
                                capture_output=True, text=True, timeout=10)
-            e = netbird_home_element(json.loads(r.stdout), iid)
+            out[iid] = json.loads(r.stdout)
         except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
-            e = None
-        if e:
-            out.append(e)
+            out[iid] = None
     return out
+
+
+def netstack_elements(statuses=None):
+    """Экземпляры NetBird без интерфейса (netstack) — элементы реестра по их статусу."""
+    statuses = netbird_statuses() if statuses is None else statuses
+    return [e for e in (netbird_home_element(st, iid) for iid, st in statuses.items()) if e]
 
 
 def snapshot():
     routes = _ip_json("-4", "route", "show", "table", "all") + _ip_json("-6", "route", "show", "table", "all")
-    els = collect_live(routes, _ip_json("addr"), docker_pool()) + netstack_elements() + \
+    sts = netbird_statuses()
+    els = collect_live(routes, _ip_json("addr"), docker_pool()) + netstack_elements(sts) + \
         secret_elements(_json_file(VPN_PROVIDER), _json_file(DNS_JSON))
     cs = find_conflicts(els)
+    _LAST_NB_HOSTS[:] = sorted({h for st in sts.values() for h in netbird_hosts(st)})
     return els, cs, render_sets(els, cs)
 
 
@@ -829,7 +852,8 @@ def cmd_sync():
     apply_nft(sets)
     if _write(EXCLUDE_TXT, "".join(f"{n}\n" for n in sets.tun_exclude)):
         refresh_mihomo()
-    for name, nets in (("netbird-home-cidr", sets.home), ("netbird-work-cidr", sets.work)):
+    for name, nets in (("netbird-home-cidr", sets.home), ("netbird-work-cidr", sets.work),
+                       ("netbird-domains", _LAST_NB_HOSTS)):
         if _write(ROUTE_TXT[name], "".join(f"{n}\n" for n in nets)):
             refresh_mihomo(name)
     _LAST_NETSTACK[:] = [str(n) for e in els if e.kind == "netbird-home" for n in e.nets]
@@ -861,6 +885,7 @@ def cmd_check():
 
 _LAST_CONFLICTS = []
 _LAST_NETSTACK = []      # сети NetBird в netstack на момент sync: их изменения ip monitor не видит
+_LAST_NB_HOSTS = []      # имена серверов NetBird на момент sync
 
 
 def cmd_watch():
@@ -883,8 +908,10 @@ def cmd_watch():
             next_status = 0.0
         if time.monotonic() >= next_status:
             next_status = time.monotonic() + STATUS_EVERY
-            if [str(n) for e in netstack_elements() for n in e.nets] != _LAST_NETSTACK:
-                cmd_sync()      # вошли/вышли в домашний NetBird — его сеть в правила mihomo и реестр
+            sts = netbird_statuses()
+            if [str(n) for e in netstack_elements(sts) for n in e.nets] != _LAST_NETSTACK or \
+                    sorted({h for st in sts.values() for h in netbird_hosts(st)}) != _LAST_NB_HOSTS:
+                cmd_sync()      # вошли/вышли в NetBird — его сети и имена серверов в правила mihomo и реестр
             try:
                 sw.write(list(_LAST_CONFLICTS))
             except Exception as e:      # состояние щита не должно ронять реестр

@@ -3,7 +3,7 @@
 #   sudo sh config/conf.d/netguard/tests/portal-emulation.sh [каталог-с-файлами-netguard]
 # Два namespace: ngcafe — «кафе» (DNS отвечает адресом портала на любое имя, HTTP переадресует на /login, после
 # POST /login пускает: detectportal.firefox.com/success.txt → «success»); ngcli — «ноутбук» с нашим kill switch
-# (killswitch.nft как есть) и netguard-portal от пользователя netguard-portal. Проверяет по шагам:
+# (killswitch.nft из репо) и netguard-portal от пользователя netguard-portal. Проверяет по шагам:
 #   1. без дыры в kill switch проверка не выходит (offline), 2. с дырой — «portal» и адрес страницы входа,
 #   3. через прокси окна входа видна страница входа, вход проходит, 4. проверка → «ok», 5. дыра снята — снова
 #   offline, 6. всё это время прочие программы наружу не вышли (счётчик «кафе» по чужим запросам = 0),
@@ -72,7 +72,9 @@ socketserver.ThreadingTCPServer.allow_reuse_address = True
 socketserver.ThreadingTCPServer(("10.77.0.1", 80), H).serve_forever()
 EOF
 ip netns exec ngcafe python3 -I "$W/cafe.py" & CP=$!
-ip netns exec ngcli nft -f "$SRC/killswitch.nft"
+# killswitch.nft — шаблон mise: подставить отметку mihomo (vars.mihomo_output_mark) как при установке
+sed 's/{{ *vars\.mihomo_output_mark *}}/8228/' "$SRC/killswitch.nft" > "$W/killswitch.nft"
+ip netns exec ngcli nft -f "$W/killswitch.nft"
 SOCK="$W/portal.sock"
 chown netguard-portal "$W"
 ip netns exec ngcli env NETGUARD_PORTAL_SOCK="$SOCK" setpriv --reuid netguard-portal --regid netguard-portal \

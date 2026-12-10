@@ -13,6 +13,9 @@
 # systemd-resolved (netguard/resolved-mihomo.conf), а netguard-try читает его из drop-in. Не секрет: локальный порт.
 [vars]
 mihomo_dns_listen = "127.0.0.1:1053"
+# Отметка соединений «мимо TUN» (tun.auto-redirect-output-mark; 8228 = 0x2024, умолчание mihomo). Ей же kill switch
+# (netguard/killswitch.nft) отправляет пакеты NetBird на ядре мимо mihomo: иначе прямые связи с пирами ломаются.
+mihomo_output_mark = 8228
 
 # Свой системный пользователь: mihomo не работает от root, kill switch узнаёт его трафик по UID.
 [bootstrap.groups.mihomo]
