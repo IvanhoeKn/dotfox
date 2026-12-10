@@ -2,77 +2,41 @@
   "plural_rule": "en",
   "and": " and ",
   "loading": "Loading the request…",
-  "title": {
-    "one": "{who} wants to use “{item}”",
-    "many": {
-      "one": "{who} wants to use {n} item",
-      "other": "{who} wants to use {n} items"
-    }
-  },
-  "requester": {
-    "claude-code": "Claude Code",
-    "hermes": "Hermes",
-    "codex": "Codex",
-    "make-secrets": "Dotfiles setup"
-  },
-  "item": {
-    "sb-selftest": "Self-test",
-    "sb-selftest-ask": "Self-test"
-  },
-  "who": {
-    "ssh": "A command over SSH",
-    "background": "Background command {name}",
-    "unknown": "An unknown program"
+  "title": "Allow {who} to use {what}",
+  "items": {
+    "one": "{n} item",
+    "other": "{n} items"
   },
   "field": {
     "password": "the password",
     "username": "the username",
-    "totp": "a one-time code",
+    "totp": "the code",
     "notes": "the notes",
     "uri": "the URL",
     "custom": "the “{name}” field"
   },
-  "need": {
-    "many": "Needs {fields}",
-    "one": {
-      "password": "Needs the password",
-      "username": "Needs the username",
-      "totp": "Needs a one-time code",
-      "notes": "Needs the notes",
-      "uri": "Needs the URL",
-      "custom": "Needs the “{name}” field"
-    }
-  },
-  "dest": {
-    "env": {
-      "one": "Sent only to {cmd}",
-      "many": "Sent only to {cmd}",
-      "all": "All sent only to {cmd}"
+  "item": "“{name}”",
+  "who": {
+    "remote": "{name} on {host}",
+    "remote_unknown": {
+      "to": "a remote computer",
+      "name": "A remote computer"
     },
-    "stdout": "The value will be printed where the model can read it"
-  },
-  "reason": {
-    "quoted": "“{text}”"
-  },
-  "remember": "Don’t ask again in this terminal",
-  "details": "Details",
-  "fact": {
-    "command": "Command",
-    "cwd": "Folder",
-    "from": "From",
-    "program": "Program",
-    "coalesced": "Identical requests"
-  },
-  "from": {
-    "ssh": "SSH, {host}",
-    "terminal": "Terminal {name}"
+    "unknown": {
+      "to": "an unknown program",
+      "name": "An unknown program"
+    }
   },
   "button": {
     "allow": "Allow",
     "deny": "Deny",
     "close": "Close"
   },
+  "expired": {
+    "title": "No answer, request denied",
+    "body": "{what} · {who}"
+  },
   "error": {
-    "bad_reply": "The broker sent an unexpected reply; the request will be denied"
+    "bad_reply": "Couldn’t load the request; it will be denied"
   }
 }

@@ -1,83 +1,81 @@
 --!nonstrict
--- Окно одобрения запроса к посреднику секретов.
+-- Окно одобрения запроса к посреднику секретов — компактное, как окно SSH-агента 1Password
+-- (docs/specs/2026-12-10-secret-approve-v3-design.md):
+--
+--   [значок кто] ─•─ [значок Bitwarden]
+--   Разрешить {кто} использовать {что}
+--   [ключ] запись            (одна запись — второй строкой команда; несколько — команда под списком)
+--   [Отклонить] [Разрешить]
 --
 -- Открывает брокер: `noctalia msg panel-open dotfox/secret-approve:approve <id>:<ключ>` (или
--- approve-quiet — то же окно без клавиатуры, когда окно запросчика не в фокусе). Данные запроса
--- (кто, какие записи и поля, куда, команда) — `sb approver show <id>`, ответ —
--- `sb approver decide <id> <решение> <ключ>`: ключ брокер дал только этому экземпляру окна.
--- Значений секретов здесь нет и быть не может: брокер отдаёт их только самому `sb run`.
+-- approve-quiet — то же окно без клавиатуры, когда окно запросчика не в фокусе). Данные запроса —
+-- `sb approver show <id>`, ответ — `sb approver decide <id> <решение> <ключ>`: ключ брокер дал только
+-- этому экземпляру окна. Значений секретов здесь нет и быть не может.
 --
--- Спокойно, как системные окна macOS: один шрифт (Inter), два кегля, два начертания, все строки —
--- из translations/. На виду — кто и что хочет использовать, что нужно и куда уйдёт, причина;
--- остальное под «Подробнее». Таймера нет (его нет ни у 1Password, ни у Связки ключей, ни у
--- ssh-add -c): брокер сам откажет, если никто не ответит (policy.toml, defaults.timeout).
---
--- «Отклонить» / «Разрешить» (Enter) + переключатель «Не спрашивать снова в этом терминале» — как
--- сессия 1Password CLI: пока пользуются (10 мин без использования, 12 ч максимум), пока жива вкладка.
--- Клавиши (только в approve): Enter — «Разрешить», Esc — закрыть = «Отклонить».
--- Кнопки и Enter работают через 0,6 с после показа, чтобы Enter, нажатый в редакторе, не одобрил запрос.
+-- Галочки «не спрашивать снова» нет (решение Сёмы, как в 1Password CLI): «Разрешить» само держит
+-- разрешение на эту запись в этой вкладке, пока им пользуются (правило grant_ttl > 0 → allow_ttl).
+-- Таймера нет: брокер сам откажет без ответа и пришлёт уведомление (sb-notify-expired).
+-- Клавиши (только в approve): Enter — «Разрешить», Esc — закрыть = «Отклонить». Кнопки и Enter
+-- оживают через 0,6 с после показа, чтобы Enter, нажатый в редакторе, не одобрил запрос.
+-- Все строки — translations/; имена программ и записей — данные (policy.toml, items.toml).
 
 local SB = "/usr/local/bin/sb"
 local ARM_MS = 600
 local TITLE_SIZE = 15
 local BODY_SIZE = 13
+local MONO_SIZE = 12
+local ICON = 40 -- значки «кто → менеджер паролей»
+local ROW_ICON = 28 -- плашка значка записи
 
 local id = nil
 local token = nil -- ключ окна от брокера; без него решение не примут
 local req = nil -- сводка запроса из брокера
-local who = "" -- имя запросчика словами, считается один раз на запрос
-local itemNames = {} -- id записи → название словами
+local whoText = "" -- «кому разрешить», считается один раз на запрос
+local whoIcon = nil -- путь к значку запросчика или nil (тогда глиф)
+local whoGlyph = "terminal-2"
+local backendIcon = nil
 local decided = false
 local armed = false
-local remember = false -- «Не спрашивать снова в этом терминале»
 local shownAt = 0
-local details = false
-local detailsHover = false
 local loadError = nil
 
 local function tr(key, subst)
   return noctalia.tr(key, subst)
 end
 
--- перевод, если он есть; нет — nil (tr возвращает сам ключ)
-local function trMaybe(key, subst)
-  local s = tr(key, subst)
-  if s == key then
-    return nil
-  end
-  return s
-end
-
 -- русское множественное: 1 запись, 2 записи, 5 записей; английское: 1 item, 2 items
-local function pluralKey(base, n)
+local function plural(base, n)
+  local form
   if tr("plural_rule") == "ru" then
     local m10, m100 = n % 10, n % 100
     if m10 == 1 and m100 ~= 11 then
-      return base .. ".one"
+      form = "one"
     elseif m10 >= 2 and m10 <= 4 and (m100 < 12 or m100 > 14) then
-      return base .. ".few"
+      form = "few"
+    else
+      form = "many"
     end
-    return base .. ".many"
+  else
+    form = if n == 1 then "one" else "other"
   end
-  return if n == 1 then base .. ".one" else base .. ".other"
+  return tr(base .. "." .. form, { n = tostring(n) })
 end
 
 local KNOWN_FIELDS = { password = true, username = true, totp = true, notes = true, uri = true }
 
--- (ключ перевода, подстановка) для поля записи: password → field.password, fields.X → field.custom
-local function fieldKey(prefix, f)
+local function fieldName(f)
   if KNOWN_FIELDS[f] then
-    return prefix .. f, nil
+    return tr("field." .. f)
   end
   local custom = string.match(f, "^fields%.(.+)$")
-  return prefix .. "custom", { name = custom or f }
+  return tr("field.custom", { name = custom or f })
 end
 
+-- «пароль и код», «логин, пароль и код»
 local function joinFields(fields)
   local names = {}
   for _, f in fields do
-    local key, subst = fieldKey("field.", f)
-    table.insert(names, tr(key, subst))
+    table.insert(names, fieldName(f))
   end
   if #names <= 1 then
     return names[1] or ""
@@ -86,43 +84,35 @@ local function joinFields(fields)
   return table.concat(names, ", ") .. tr("and") .. last
 end
 
--- «Нужны: пароль и одноразовый код» / «Нужен: пароль»
-local function needText(fields)
-  if #fields == 1 then
-    local key, subst = fieldKey("need.one.", fields[1])
-    return tr(key, subst)
-  end
-  return tr("need.many", { fields = joinFields(fields) })
+local function capitalize(s)
+  return string.upper(string.sub(s, 1, 1)) .. string.sub(s, 2)
 end
 
--- Кто просит — словами. Известный запросчик — имя из переводов (requester.<name>), иначе title из
--- policy.toml; по SSH — «Команда по SSH» (откуда — в подробностях); неизвестный — имя его
--- бинарника; процесс уже завершился — «Фоновая команда <имя команды>».
-local function requesterName()
+-- Кому разрешить и каким значком (так же считает sb-notify-expired для уведомления):
+-- известный запросчик — title и icon из policy.toml; иначе — терминал, из которого пришёл запрос;
+-- по SSH — «{имя} с {машина}» или просто машина, значок — сервер; иначе — «неизвестной программе».
+local function resolveWho()
   local w = req.who
-  if w.known then
-    return trMaybe("requester." .. w.name) or (if w.title ~= "" then w.title else w.name)
+  local name = if w.known and w.title ~= "" then w.title else nil
+  local icon = if w.known and w.icon and w.icon ~= "" then noctalia.appIconPath(w.icon, 128) else nil
+  if name == nil and w.terminal and w.terminal ~= "" then
+    name = capitalize(w.terminal)
+    icon = noctalia.appIconPath(w.terminal, 128)
   end
   if w.via_ssh then
-    return tr("who.ssh")
-  end
-  if req.app and req.app ~= "" then
-    return req.app
-  end
-  if req.command_name and req.command_name ~= "" then
-    return tr("who.background", { name = req.command_name })
-  end
-  return tr("who.unknown")
-end
-
-local function label(text, color, opts)
-  local p = { text = text, color = color or "on_surface_variant", fontSize = BODY_SIZE, maxLines = 3 }
-  if opts then
-    for k, v in opts do
-      p[k] = v
+    whoGlyph = "server"
+    whoIcon = nil -- запрос с другой машины: значок машины, а не программы
+    local host = req.ssh_from or ""
+    if host ~= "" then
+      whoText = if name then tr("who.remote", { name = name, host = host }) else host
+    else
+      whoText = name or tr("who.remote_unknown.to")
     end
+    return
   end
-  return ui.label(p)
+  whoIcon = icon
+  whoGlyph = if w.kind == "agent" then "robot" else "terminal-2"
+  whoText = name or tr("who.unknown.to")
 end
 
 local function decide(decision)
@@ -138,58 +128,61 @@ local function decide(decision)
   panel.close()
 end
 
+-- «Разрешить» держит разрешение на вкладку, где правило это допускает (grant_ttl > 0)
 function onAllow()
-  decide(if remember and req ~= nil and req.grant_ttl_s > 0 then "allow_ttl" else "allow_once")
+  decide(if req ~= nil and (req.grant_ttl_s or 0) > 0 then "allow_ttl" else "allow_once")
 end
 
 function onDeny()
   decide("deny")
 end
 
-function onToggleDetails()
-  details = not details
-  render()
-end
-
-function onToggleRemember()
-  if armed then
-    remember = not remember
-    render()
+local function label(text, opts)
+  local p = { text = text, color = "on_surface", fontSize = BODY_SIZE, maxLines = 2 }
+  for k, v in opts or {} do
+    p[k] = v
   end
+  return ui.label(p)
 end
 
-local function fact(name, value)
-  -- подпись — в колонке фиксированной ширины, чтобы значения стояли ровно
-  return ui.row({ gap = 12, align = "start" }, {
-    ui.column({ width = 96 }, { label(name) }),
-    label(value, "on_surface", { flexGrow = 1 }),
+-- значок в плашке: картинка, если нашлась, иначе глиф
+local function badge(path, glyph, size)
+  if path then
+    return ui.image({ path = path, width = size, height = size, radius = 9, fit = "contain" })
+  end
+  return ui.row({ width = size, height = size, radius = 9, fill = "surface_container", border = "outline_variant",
+    borderWidth = 1, align = "center", justify = "center" }, {
+    ui.glyph({ name = glyph, size = math.floor(size * 0.55), color = "on_surface_variant" }),
   })
 end
 
-local function detailRows()
-  local d = {}
-  if req.command ~= "" then
-    table.insert(d, fact(tr("fact.command"), req.command))
+local function header()
+  return ui.row({ align = "center", justify = "center", gap = 0 }, {
+    badge(whoIcon, whoGlyph, ICON),
+    ui.row({ width = 18, height = 1, fill = "outline_variant" }, {}),
+    ui.row({ width = 7, height = 7, radius = 4, fill = "on_surface_variant" }, {}),
+    ui.row({ width = 18, height = 1, fill = "outline_variant" }, {}),
+    badge(backendIcon, "lock", ICON),
+  })
+end
+
+local function itemRow(title, command)
+  local text = { label(title, { fontWeight = "semibold", maxLines = 1 }) }
+  if command then
+    table.insert(text, label(command, { color = "on_surface_variant", fontFamily = "JetBrains Mono", fontSize = MONO_SIZE, maxLines = 2 }))
   end
-  table.insert(d, fact(tr("fact.cwd"), req.cwd))
-  if req.who.via_ssh and req.ssh_from and req.ssh_from ~= "" then
-    table.insert(d, fact(tr("fact.from"), tr("from.ssh", { host = req.ssh_from })))
-  elseif req.who.terminal and req.who.terminal ~= "" then
-    table.insert(d, fact(tr("fact.from"), tr("from.terminal", { name = req.who.terminal })))
-  end
-  if req.who.process and req.who.process.exe ~= "" then
-    table.insert(d, fact(tr("fact.program"), req.who.process.exe))
-  end
-  if (req.coalesced or 1) > 1 then
-    table.insert(d, fact(tr("fact.coalesced"), tostring(req.coalesced)))
-  end
-  return d
+  return ui.row({ gap = 10, align = "center", padding = 10, radius = 8, fill = "surface_container" }, {
+    ui.row({ width = ROW_ICON, height = ROW_ICON, radius = 6, fill = "hover", align = "center", justify = "center" }, {
+      ui.glyph({ name = "key", size = 16, color = "on_surface_variant" }),
+    }),
+    ui.column({ gap = 2, flexGrow = 1 }, text),
+  })
 end
 
 function render()
   if req == nil then
-    panel.render(ui.column({ gap = 16, padding = 8 }, {
-      label(loadError or tr("loading")),
+    panel.render(ui.column({ gap = 16, padding = 12 }, {
+      label(loadError or tr("loading"), { color = "on_surface_variant" }),
       ui.row({ justify = "end" }, {
         ui.button({ text = tr("button.close"), fontSize = BODY_SIZE, variant = "default", onClick = function() panel.close() end }),
       }),
@@ -197,90 +190,32 @@ function render()
     return
   end
 
-  -- шапка: кто и что хочет использовать; что нужно и куда уйдёт; причина со слов программы
-  local head = {}
-  local cmd = if req.command_name ~= "" then req.command_name else "—"
   local n = #req.items
-  local titleText
+  local what = if n == 1 then joinFields(req.items[1].fields) else plural("items", n)
+  local command = if req.command ~= "" then req.command else nil
+
+  local rows = {}
   if n == 1 then
-    titleText = tr("title.one", { who = who, item = itemNames[req.items[1].item] })
-  else
-    titleText = tr(pluralKey("title.many", n), { who = who, n = tostring(n) })
-  end
-  table.insert(head, ui.label({ text = titleText, fontSize = TITLE_SIZE, fontWeight = "semibold", color = "on_surface", maxLines = 3 }))
-  if n == 1 then
-    local it = req.items[1]
-    -- что нужно и куда уйдёт — двумя короткими строками: склейка через «·» рвалась на имени команды
-    table.insert(head, label(needText(it.fields)))
-    if req.delivery ~= "stdout" then
-      table.insert(head, label(tr(if #it.fields == 1 then "dest.env.one" else "dest.env.many", { cmd = cmd })))
-    end
+    table.insert(rows, itemRow(req.items[1].title, command))
   else
     for _, it in req.items do
-      table.insert(head, label(itemNames[it.item] .. " — " .. joinFields(it.fields)))
+      table.insert(rows, itemRow(it.title, nil))
     end
-    if req.delivery ~= "stdout" then
-      table.insert(head, label(tr("dest.env.all", { cmd = cmd })))
+    if command then
+      table.insert(rows, label(command, { color = "on_surface_variant", fontFamily = "JetBrains Mono", fontSize = MONO_SIZE, maxLines = 2 }))
     end
-  end
-  if req.delivery == "stdout" then
-    -- единственный цветной текст в окне: значение увидит модель
-    table.insert(head, label(tr("dest.stdout"), "error"))
-  end
-  if req.reason and req.reason ~= "" then
-    table.insert(head, label(tr("reason.quoted", { text = req.reason })))
   end
 
-  local body = { ui.column({ gap = 4 }, head) }
-
-  -- подробности свёрнуты: строка-раскрывашка вровень с текстом
-  local discColor = if detailsHover then "on_surface" else "on_surface_variant"
-  local more = {
-    ui.row({}, {
-      ui.row({
-        gap = 2,
-        align = "center",
-        onClick = "onToggleDetails",
-        onHover = function(state)
-          detailsHover = state == "true"
-          render()
-        end,
-      }, {
-        ui.glyph({ name = if details then "chevron-down" else "chevron-right", size = BODY_SIZE, color = discColor }),
-        label(tr("details"), discColor),
-      }),
-      ui.spacer({ flexGrow = 1 }),
+  panel.render(ui.column({ gap = 14, padding = 12 }, {
+    header(),
+    ui.label({ text = tr("title", { who = whoText, what = what }), fontSize = TITLE_SIZE, fontWeight = "semibold",
+      color = "on_surface", textAlign = "center", maxLines = 3 }),
+    ui.column({ gap = 6 }, rows),
+    ui.row({ gap = 8 }, {
+      ui.button({ text = tr("button.deny"), fontSize = BODY_SIZE, variant = "default", enabled = armed, flexGrow = 1, onClick = "onDeny" }),
+      ui.button({ text = tr("button.allow"), fontSize = BODY_SIZE, variant = "primary", enabled = armed, flexGrow = 1, onClick = "onAllow" }),
     }),
-  }
-  if details then
-    table.insert(more, ui.column({ gap = 4, paddingH = 16 }, detailRows()))
-  end
-  table.insert(body, ui.column({ gap = 8 }, more))
-
-  -- «Не спрашивать снова в этом терминале» — только где правило это разрешает (grant_ttl > 0)
-  if req.grant_ttl_s > 0 then
-    table.insert(body, ui.row({ gap = 8, align = "center" }, {
-      ui.toggle({
-        checked = remember,
-        enabled = armed,
-        onChange = function(v)
-          remember = v == "true"
-          render()
-        end,
-      }),
-      ui.row({ onClick = "onToggleRemember" }, { label(tr("remember"), "on_surface") }),
-      ui.spacer({ flexGrow = 1 }),
-    }))
-  end
-
-  -- «Отклонить» слева, «Разрешить» — единственная залитая и кнопка по умолчанию (Enter), справа
-  table.insert(body, ui.row({ gap = 8, align = "center" }, {
-    ui.button({ text = tr("button.deny"), fontSize = BODY_SIZE, variant = "default", enabled = armed, onClick = "onDeny" }),
-    ui.spacer({ flexGrow = 1 }),
-    ui.button({ text = tr("button.allow"), fontSize = BODY_SIZE, variant = "primary", enabled = armed, onClick = "onAllow" }),
   }))
-
-  panel.render(ui.column({ gap = 16, padding = 8 }, body))
 end
 
 function onOpen(context)
@@ -290,15 +225,12 @@ function onOpen(context)
     id, token = i, t
   end
   req = nil
-  who = ""
-  itemNames = {}
+  whoText, whoIcon, whoGlyph = "", nil, "terminal-2"
   decided = false
   armed = false
-  remember = false
-  details = false
-  detailsHover = false
   loadError = nil
   shownAt = noctalia.nowMs()
+  backendIcon = noctalia.appIconPath("bitwarden", 128)
   panel.setNeedsFrameTick(true)
   panel.setWantsSecondTicks(true)
   render()
@@ -323,18 +255,13 @@ function onOpen(context)
       return
     end
     req = data
-    who = requesterName()
-    -- название записи: перевод item.<id> (служебные записи вроде самопроверки), иначе title из items.toml
-    for _, it in req.items do
-      itemNames[it.item] = trMaybe("item." .. it.item) or it.title
-    end
+    resolveWho()
     render()
   end, 5000)
 end
 
 -- задержка против промаха: кнопки оживают через ARM_MS после показа. Кадры — для точности,
 -- update() раз в секунду — запасной путь, если кадров не будет.
--- (Серая «Разрешить» под курсором — это наведение: hover в Noctalia заменяет заливку.)
 local function tryArm()
   if not armed and noctalia.nowMs() - shownAt >= ARM_MS then
     armed = true

@@ -20,6 +20,7 @@ timeout = "60s"
 name = "claude-code"
 title = "Claude Code"
 kind = "agent"
+icon = "claude-desktop"
 exe = ["~/.local/share/claude/versions/*"]
 
 [[requesters]]
@@ -132,7 +133,7 @@ func TestIdentify(t *testing.T) {
 		}
 	}
 	w := c.Identify(cases[0].chain)
-	if w.Title != "Claude Code" || w.Process.PID != 8 || w.Terminal != "ghostty" {
+	if w.Title != "Claude Code" || w.Icon != "claude-desktop" || w.Process.PID != 8 || w.Terminal != "ghostty" {
 		t.Errorf("claude: %+v", w)
 	}
 }

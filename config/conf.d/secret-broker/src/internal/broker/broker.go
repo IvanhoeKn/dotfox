@@ -94,6 +94,8 @@ type Server struct {
 	Focused func(cfg *policy.Config, chain []peer.Process) bool
 	// LookupHost — короткое имя машины по IP для «по SSH с …» (nil — обратный DNS, 300 мс).
 	LookupHost func(ip string) string
+	// Expired — запрос отклонён по таймауту, никто не ответил (nil — approver.expired_command).
+	Expired func(cfg *policy.Config, sum Summary)
 
 	mu      sync.Mutex
 	pending map[string]*pendingReq
@@ -682,7 +684,11 @@ func (s *Server) resolve(cfg *policy.Config, pr *pendingReq, result string) bool
 		s.shown = ""
 	}
 	pr.token = ""
+	sum := pr.sum
 	s.mu.Unlock()
+	if result == "timeout" {
+		go s.expired(cfg, sum)
+	}
 	// окно закрывается само, когда решение из него; иначе (таймаут, клиент ушёл) — закрываем мы
 	if wasShown && (result == "timeout" || result == "cancelled") {
 		s.ui(cfg).Close()
@@ -690,6 +696,28 @@ func (s *Server) resolve(cfg *policy.Config, pr *pendingReq, result string) bool
 	close(pr.done)
 	s.showNext(cfg, s.ShowDelay)
 	return true
+}
+
+// expired сообщает, что запрос отклонён без ответа (уведомление: approver.expired_command).
+func (s *Server) expired(cfg *policy.Config, sum Summary) {
+	if s.Expired != nil {
+		s.Expired(cfg, sum)
+		return
+	}
+	argv := slices.Clone(cfg.Policy.Approver.ExpiredCommand)
+	if len(argv) == 0 {
+		return
+	}
+	if strings.HasPrefix(argv[0], "~/") {
+		argv[0] = filepath.Join(s.Home, argv[0][2:])
+	}
+	b, err := json.Marshal(sum)
+	if err != nil {
+		return
+	}
+	if err := run(argv, string(b)); err != nil {
+		log.Printf("%s: уведомление об отказе без ответа: %v", sum.ID, err)
+	}
 }
 
 // showNext открывает окно для первого в очереди, если сейчас ничего не показано и экран не заблокирован.

@@ -38,6 +38,7 @@ filter_order = [
   "dotfox-agent-waiting",
   "dotfox-agent-done",
   "dotfox-network-conflict",
+  "dotfox-secrets-request-expired",
   "hermes-waiting",
   "hermes-other",
   "claude-waiting",
@@ -92,6 +93,13 @@ play_sound = false
 # ── сеть Docker пересеклась с VPN (netpool, модуль docker) — чинится в перерыве ──
 [notification.filter.dotfox-network-conflict]         # active
 match = "x-dotfox.network.conflict"
+show_toast = true
+save_history = true
+play_sound = false
+
+# ── посредник секретов (задача 1): окно одобрения закрылось без ответа — запрос отклонён ──
+[notification.filter.dotfox-secrets-request-expired]  # active
+match = "x-dotfox.secrets.request-expired"
 show_toast = true
 save_history = true
 play_sound = false

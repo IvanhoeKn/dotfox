@@ -322,6 +322,37 @@ func TestDenyAndTimeout(t *testing.T) {
 	}
 }
 
+// Нет ответа — одно уведомление на окно (даже если окна ждали несколько клиентов); отказ человеком,
+// уход клиента — без уведомления.
+func TestTimeoutNotifiesOnce(t *testing.T) {
+	e := setup(t, "1s")
+	var mu sync.Mutex
+	var got []Summary
+	e.srv.Expired = func(_ *policy.Config, s Summary) { mu.Lock(); got = append(got, s); mu.Unlock() }
+	a, b := e.getAsync(t, "sb://mihomo-api/password"), e.getAsync(t, "sb://mihomo-api/password")
+	for _, ch := range []chan *proto.Response{a, b} {
+		if r := <-ch; r.OK || r.Error != "timeout" {
+			t.Fatalf("timeout: %+v", r)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	if len(got) != 1 || len(got[0].Items) != 1 || got[0].Items[0].Item != "mihomo-api" || got[0].Who.Name != "test-agent" {
+		t.Fatalf("expired notifications: %+v", got)
+	}
+	mu.Unlock()
+	e.ui.answer = e.decide(proto.Deny)
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.Error != "denied" {
+		t.Fatalf("deny: %+v", r)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 {
+		t.Fatalf("deny must not notify: %d", len(got))
+	}
+}
+
 func TestBackendStates(t *testing.T) {
 	e := setup(t, "60s")
 	e.ui.answer = e.decide(proto.AllowOnce)

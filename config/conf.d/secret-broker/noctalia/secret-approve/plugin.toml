@@ -12,7 +12,7 @@
 
 id = "dotfox/secret-approve"
 name = "Secret approval"
-version = "0.2.0"
+version = "0.3.0"
 plugin_api = 43
 author = "dotfox"
 license = "MIT"
@@ -24,7 +24,7 @@ tags = ["privacy"]
 [[panel]]
 id = "approve"
 entry = "approve.luau"
-width = 440
+width = 360
 height = "content"
 max_height = 640
 placement = "floating"
@@ -40,7 +40,7 @@ capture_keys = ["Return"]
 [[panel]]
 id = "approve-quiet"
 entry = "approve.luau"
-width = 440
+width = 360
 height = "content"
 max_height = 640
 placement = "floating"

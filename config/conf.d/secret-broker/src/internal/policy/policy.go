@@ -74,6 +74,7 @@ type Requester struct {
 	Name  string   `toml:"name"`
 	Title string   `toml:"title"` // имя для окна: «Claude Code», «make secrets»
 	Kind  string   `toml:"kind"`  // agent | tool | human | remote
+	Icon  string   `toml:"icon"`  // значок в окне: desktop-entry или имя значка темы; пусто — глиф
 	Exe   []string `toml:"exe"`   // маски пути бинарника (~, *, **)
 	Argv  []string `toml:"argv"`  // маски всей командной строки того же процесса (* — что угодно)
 }
@@ -114,6 +115,9 @@ type Approver struct {
 	// Какое окно в фокусе: команда печатает JSON с полем "pid" (niri msg --json focused-window).
 	// Пусто — фокус не проверяем, окно всегда OpenCommand.
 	FocusCommand []string `toml:"focus_command"`
+	// Запрос отклонён, потому что никто не ответил: команда + сводка запроса (JSON) последним
+	// аргументом — один раз на окно. Пусто — молча. ~ в начале пути — домашняя папка.
+	ExpiredCommand []string `toml:"expired_command"`
 }
 
 type BitwardenCfg struct {
@@ -240,6 +244,7 @@ type Who struct {
 	Title    string       `json:"title"`
 	Kind     string       `json:"kind"`
 	Known    bool         `json:"known"`
+	Icon     string       `json:"icon,omitempty"`
 	Process  peer.Process `json:"process"`
 	ViaSSH   bool         `json:"via_ssh"`
 	Terminal string       `json:"terminal"` // эмулятор терминала в цепочке (ghostty), если есть
@@ -270,7 +275,7 @@ func (c *Config) Identify(chain []peer.Process) Who {
 	for _, p := range chain[min(1, len(chain)):] {
 		for _, r := range c.Policy.Requesters {
 			if c.matchRequester(r, p) {
-				w.Name, w.Title, w.Kind, w.Known, w.Process = r.Name, r.Title, r.Kind, true, p
+				w.Name, w.Title, w.Kind, w.Known, w.Icon, w.Process = r.Name, r.Title, r.Kind, true, r.Icon, p
 				if w.Title == "" {
 					w.Title = r.Name
 				}

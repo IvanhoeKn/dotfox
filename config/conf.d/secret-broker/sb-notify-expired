@@ -1,0 +1,109 @@
+#!/usr/bin/python3 -I
+"""sb-notify-expired — уведомление «нет ответа — запрос отклонён» (dotfiles, config/conf.d/secret-broker).
+
+Брокер (secret-brokerd) запускает его один раз на окно одобрения, на которое никто не ответил
+за defaults.timeout: policy.toml → [approver] expired_command. Последний аргумент — сводка запроса
+(JSON, как у `sb approver show`), значений секретов в ней нет.
+
+  sb-notify-expired '<сводка JSON>'
+
+Строки — из тех же переводов, что у окна (noctalia/secret-approve/translations/), язык — по LANG:
+ru → русский, остальное → английский. Отправляет `dotfox-notify secrets.request-expired …` (категория
+в notify/notify.toml: всплывает, в «Фокусе» копится, без звука).
+Коды: 0 — отправлено; 1 — dotfox-notify не смог; 2 — плохая сводка.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+TRANSLATIONS = pathlib.Path(os.path.realpath(__file__)).parent / "noctalia" / "secret-approve" / "translations"
+CATEGORY = "secrets.request-expired"
+
+
+def lang(env):
+    for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        v = env.get(key)
+        if v:
+            return "ru" if v.lower().startswith("ru") else "en"
+    return "en"
+
+
+def load(lg):
+    with open(TRANSLATIONS / f"{lg}.json", encoding="utf-8") as f:
+        return json.load(f)
+
+
+class Tr:
+    def __init__(self, data):
+        self.d = data
+
+    def __call__(self, key, **subst):
+        v = self.d
+        for part in key.split("."):
+            v = v.get(part) if isinstance(v, dict) else None
+        if not isinstance(v, str):
+            return key
+        for k, s in subst.items():
+            v = v.replace("{" + k + "}", s)
+        return v
+
+    def plural(self, base, n):
+        if self.d.get("plural_rule") == "ru":
+            m10, m100 = n % 10, n % 100
+            form = "one" if m10 == 1 and m100 != 11 else "few" if 2 <= m10 <= 4 and not 12 <= m100 <= 14 else "many"
+        else:
+            form = "one" if n == 1 else "other"
+        return self(f"{base}.{form}", n=str(n))
+
+
+def who(s, tr, case="name"):
+    """Кто просил — так же, как в заголовке окна (case="to" — «кому разрешить»)."""
+    w = s.get("who") or {}
+    base = w.get("title") if w.get("known") else None
+    if not base and w.get("terminal"):
+        base = w["terminal"].capitalize()
+    if w.get("via_ssh"):
+        host = s.get("ssh_from") or ""
+        if host:
+            return tr("who.remote", name=base, host=host) if base else host
+        return base or tr(f"who.remote_unknown.{case}")
+    return base or tr(f"who.unknown.{case}")
+
+
+def message(s, tr):
+    items = s.get("items") or []
+    if len(items) == 1:
+        what = tr("item", name=items[0].get("title") or items[0].get("item", ""))
+    else:
+        what = tr.plural("items", len(items))
+    return tr("expired.title"), tr("expired.body", what=what, who=who(s, tr))
+
+
+def main(argv, env, send):
+    if len(argv) != 2:
+        print("sb-notify-expired '<сводка JSON>'", file=sys.stderr)
+        return 2
+    try:
+        s = json.loads(argv[1])
+    except ValueError:
+        print("sb-notify-expired: сводка — не JSON", file=sys.stderr)
+        return 2
+    if not isinstance(s, dict):
+        return 2
+    title, body = message(s, Tr(load(lang(env))))
+    return send(["dotfox-notify", CATEGORY, title, body, "--app", "Bitwarden", "--icon", "bitwarden",
+                 "--replace", f"sb-expired-{s.get('id', '')}"]) or 0
+
+
+def _send(cmd):
+    try:
+        return subprocess.run(cmd, timeout=10).returncode and 1
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"sb-notify-expired: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv, os.environ, _send))

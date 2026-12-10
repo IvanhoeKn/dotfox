@@ -7,9 +7,10 @@
 
 [defaults]
 action = "ask"
-# Переключатель «Не спрашивать снова в этом терминале» (как у 1Password CLI): тот же запросчик ×
-# запись × поле × способ в той же вкладке терминала (или SSH-сессии) больше не спрашивает, пока им
-# пользуются: каждое использование продлевает на grant_ttl, но не дольше grant_max и пока вкладка жива.
+# «Разрешить» действует дальше само, как сессия 1Password CLI (галочки в окне нет — решение Сёмы):
+# тот же запросчик × запись × поле × способ в той же вкладке терминала (или SSH-сессии) больше не
+# спрашивает, пока им пользуются: каждое использование продлевает на grant_ttl, но не дольше grant_max
+# и пока вкладка жива. grant_ttl = "0s" в правиле — только этот раз.
 grant_ttl = "10m"
 grant_max = "12h"
 # Нет ответа — отказ. В окне таймера нет (как у 1Password, Связки ключей, ssh-add -c и polkit).
@@ -31,6 +32,8 @@ close_command = ["/usr/bin/noctalia", "msg", "panel-close", "dotfox/secret-appro
 open_quiet_command = ["/usr/bin/noctalia", "msg", "panel-open", "dotfox/secret-approve:approve-quiet"]
 close_quiet_command = ["/usr/bin/noctalia", "msg", "panel-close", "dotfox/secret-approve:approve-quiet"]
 focus_command = ["/usr/bin/niri", "msg", "--json", "focused-window"]
+# Никто не ответил за timeout — уведомление «Нет ответа — запрос отклонён» (один раз на окно).
+expired_command = ["~/.config/mise/conf.d/secret-broker/sb-notify-expired"]
 
 # MVP: тот же bw serve, что у плагина noctalia/bitwarden (Super+\ → /bw открывает сейф).
 # Позже: свой bw serve у брокера — "unix:///run/secret-broker/bw.sock" (Host-заголовок #22867 учтён).
@@ -40,13 +43,15 @@ url = "http://127.0.0.1:8087"
 # ── Кто просит ────────────────────────────────────────────────────────────────────────────────
 # Узнаём по бинарнику (/proc/<pid>/exe, от ядра, а не из argv[0]) в цепочке предков `sb`:
 # ближайший совпавший выигрывает. Не узнали → «unknown» (через SSH — kind «remote»).
-# title — запасное имя; в окне имя берётся из переводов плагина (requester.<name>), если оно там есть.
+# title — имя в окне (названия программ не переводим); icon — значок в окне (desktop-entry или имя
+# значка темы; пусто — глиф).
 # exe: маски пути (~, * — без «/», ** — что угодно); argv: маски всей командной строки того же процесса.
 
 [[requesters]]
 name = "claude-code"
 title = "Claude Code"
 kind = "agent"
+icon = "claude-desktop"
 exe = ["/usr/bin/claude", "~/.local/share/claude/versions/*", "~/.local/bin/claude"]
 
 [[requesters]]
@@ -65,7 +70,7 @@ argv = ["*hermes*"]
 
 [[requesters]]
 name = "make-secrets"
-title = "Dotfiles setup"
+title = "make secrets"
 kind = "tool"
 exe = ["/usr/bin/make"]
 argv = ["make secrets*", "make -C * secrets*"]
@@ -87,7 +92,7 @@ action = "allow"
 allow_stdout = true
 note = "selftest"
 
-# make secrets: одно окно на весь список, без «не спрашивать снова» (каждый прогон — свой вопрос).
+# make secrets: одно окно на весь список, «Разрешить» — только на этот прогон (каждый прогон — свой вопрос).
 [[rules]]
 requesters = ["make-secrets"]
 items = ["*"]
@@ -95,5 +100,5 @@ action = "ask"
 grant_ttl = "0s"
 note = "make secrets"
 
-# Всё остальное (агенты, ssh, ты сам в терминале) — [defaults]: окно каждый раз, пока не включишь
-# «Не спрашивать снова в этом терминале».
+# Всё остальное (агенты, ssh, ты сам в терминале) — [defaults]: окно на первый запрос записи в вкладке,
+# дальше — без окна, пока ей пользуются (grant_ttl / grant_max).
