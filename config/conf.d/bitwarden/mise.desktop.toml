@@ -29,6 +29,8 @@
 # появится — проверить на машине.
 "apt:libsecret-1-0" = "latest"
 "apt:unzip" = "latest"   # распаковать архив CLI
+"apt:wtype" = "latest"   # плагин Noctalia /bw: набрать логин/пароль в активное окно (Wayland)
+"apt:wl-clipboard" = "latest"   # копирование в буфер из плагина
 
 # Разблокировка системным паролем: приложение спрашивает polkit о действии com.bitwarden.Bitwarden.unlock.
 # Без политики оно предлагает поставить её само одной командой pkexec `… && chcon …` (метка SELinux);
