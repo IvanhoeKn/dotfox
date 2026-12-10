@@ -19,9 +19,16 @@
   настроений из API, перемешать, размеры по √(min(W,H)/926) с поправками, быстрые значения таймера).
 - Живые данные Яндекс Музыки: `~/yt-notes/research/yamusic/live/` (`wave-settings.json`,
   `.en.json`, `naming.json`, README: что работает, баги патча, память).
-- Клиент: `config/conf.d/yamusic/` — своя сборка yamusic-rs с патчем (`patches/`), сейчас в работе
-  v2 патча (`1.2.1+dotfox2`): сброс `--wave`, проверка значений, `--wave-settings` (JSON для виджета),
-  источник в MPRIS, `--show wave-settings`, память. Смотри `git log -- config/conf.d/yamusic`.
+- Клиент: `config/conf.d/yamusic/` — своя сборка **yamusic-rs 1.2.1+dotfox2** (`caee956`, патч в
+  `patches/`, сборка в Docker ~17 мин). Команды: `--wave [seeds]` (без seeds — сброс настроек),
+  `--liked`, `--like/--unlike/--toggle-like`, `--wave-settings [ru|en]` →
+  `{groups:[{id,title,options:[{seed,title,unspecified}]}], current:[…]}` (нужен запущенный клиент),
+  `--show wave-settings`; seeds проверяются по списку сервера (ошибка — код 2), занятие + настройки
+  сочетаются. MPRIS: `xesam:userRating` (лайк), `yamusic:source` (wave/liked/playlist/album/artist/other),
+  `yamusic:sourceId`. Память ~84–112 МБ (ограничение malloc-арен в коде). Документация и результаты:
+  `~/yt-notes/research/yamusic/patch/README.md`. Не сделано: имя плейлиста «Мне нравится» в
+  `--wave-settings` (бери из `naming.json`/переводов), текущие настройки волны в MPRIS (бери из
+  `current`).
 
 ## Решения Сёмы (дословно, важное)
 
@@ -58,6 +65,6 @@
 ## Границы
 
 Твои модули: плагин (`config/conf.d/noctalia/plugins/dotfox-desk/` или своя папка — реши),
-`config/conf.d/yamusic/` (после того как помощник закончит v2 патча), секции `[desktop_widgets]`,
+`config/conf.d/yamusic/`, секции `[desktop_widgets]`,
 `[plugins]`, `[plugin_settings."dotfox/desk"]` в `config/conf.d/noctalia/config.toml`.
 Backlog: п. 17–19, 22, 26, 31, 52 (вместе с задачей 4), 58, 63, 66, 68.
