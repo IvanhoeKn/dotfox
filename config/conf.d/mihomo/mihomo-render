@@ -4,7 +4,7 @@
 
   mihomo-render secrets    при `make secrets` (зовёт setup.sh, от пользователя, пишет через sudo):
                            MIHOMO_EXIT_<ИМЯ> (.conf AmneziaWG/WireGuard целиком) → /etc/mihomo/secret/vpn.yaml,
-                           MIHOMO_DNS_ADDRESS + MIHOMO_DNS_VIA → /etc/mihomo/secret/dns.json. Переменных нет
+                           MIHOMO_DNS (заметка vpn-dns: «address: …», «via: …») → /etc/mihomo/secret/dns.json. Переменных нет
                            (обычный make install) — файлы не трогаются.
   mihomo-render assemble   при каждом старте mihomo (ExecStartPre, root): /etc/mihomo/dotfiles.yaml + секреты →
                            /run/mihomo/config.yaml (root:mihomo 0640). Строки с метками `@render:…`:
@@ -108,6 +108,26 @@ def exits_from_env(env):
     return out
 
 
+def parse_kv(text):
+    """Заметка Битвардена «ключ: значение» (или «ключ = значение») по строке → {ключ в нижнем регистре: значение}."""
+    out = {}
+    for raw in (text or "").splitlines():
+        m = re.match(r"^\s*([A-Za-z_][\w-]*)\s*[:=]\s*(.*?)\s*$", raw)
+        if m and m.group(2):
+            out.setdefault(m.group(1).lower(), m.group(2))
+    return out
+
+
+def dns_from_env(env):
+    """MIHOMO_DNS — заметка vpn-dns (address: …, via: …). Нет переменной — None; нет address — ошибка."""
+    if "MIHOMO_DNS" not in env:
+        return None
+    kv = parse_kv(env["MIHOMO_DNS"])
+    if not kv.get("address"):
+        raise ValueError("запись vpn-dns: в заметке нет строки «address: …»")
+    return {"address": kv["address"], "via": kv.get("via", "")}
+
+
 def render_provider(proxies):
     return json.dumps({"proxies": proxies}, ensure_ascii=False, indent=2) + "\n"
 
@@ -167,9 +187,13 @@ def cmd_secrets():
             _sudo_write(PROVIDER, text, "0640")
             print(f"mihomo: выходы VPN из Битвардена: {', '.join(p['name'] for p in exits)}")
             changed = True
-    if env.get("MIHOMO_DNS_ADDRESS"):
-        text = json.dumps({"address": env["MIHOMO_DNS_ADDRESS"].strip(),
-                           "via": env.get("MIHOMO_DNS_VIA", "").strip()}) + "\n"
+    try:
+        dns = dns_from_env(env)
+    except ValueError as e:
+        print(f"mihomo-render: {e} — DNS не обновлён", file=sys.stderr)
+        return 1
+    if dns is not None:
+        text = json.dumps(dns) + "\n"
         if _sudo_read(DNS_JSON) != text:
             _sudo_write(DNS_JSON, text, "0640")
             print("mihomo: DNS из Битвардена обновлён (vpn-dns)")

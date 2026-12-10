@@ -9,10 +9,9 @@
 # EnvironmentFile со своими кавычками). Читает config/conf.d/mihomo/setup.sh → /etc/mihomo/secret.env (0600).
 MIHOMO_API_SECRET=sb://mihomo-api/password
 #
-# DNS машины (запись vpn-dns: address — адрес сервера, via — выход VPN, через который к нему идти).
-# → mihomo-render → /etc/mihomo/secret/dns.json. Пустое поле via уронит make secrets — тогда убери строку.
-MIHOMO_DNS_ADDRESS=sb://vpn-dns/fields.address
-MIHOMO_DNS_VIA=sb://vpn-dns/fields.via
+# DNS машины — заметка записи vpn-dns, строками «address: <адрес>» и «via: <выход VPN, через который к нему идти>».
+# → mihomo-render → /etc/mihomo/secret/dns.json.
+MIHOMO_DNS=sb://vpn-dns/notes
 #
 # Выходы VPN: MIHOMO_EXIT_<ИМЯ>=sb://<запись>/notes — конфиг AmneziaWG целиком (оригинальный формат), имя выхода =
 # <ИМЯ> в нижнем регистре с «-» вместо «_». Новый сервер — новая запись в папке VPN и строка здесь (пока посредник
@@ -21,5 +20,6 @@ MIHOMO_EXIT_AWG_HOME=sb://awg-home/notes
 #
 # NetBird: адреса серверов управления (рабочий — имя работы, в публичный репо нельзя) → /etc/netguard/netbird.env.
 # Вход (SSO) — `sudo netbird-login work|home`.
-NETBIRD_WORK_URL=sb://netbird-work/fields.management_url
-NETBIRD_HOME_URL=sb://netbird-home/fields.management_url
+# Заметка записи — строка «management_url: https://…».
+NETBIRD_WORK=sb://netbird-work/notes
+NETBIRD_HOME=sb://netbird-home/notes

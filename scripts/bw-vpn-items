@@ -10,10 +10,10 @@
 Что создаётся (Secure Note в папке «VPN», тип записи — в поле `dotfox`, его читает make secrets;
 по имени записи ничего не угадывается):
 
-    vpn-dns       dotfox=dns        поля address (адрес DNS) и via (выход VPN, через который до него идти)
+    vpn-dns       dotfox=dns        заметка: «address: <адрес DNS>» и «via: <выход VPN>» по строке
     awg-home      dotfox=vpn-exit   заметка: конфиг AmneziaWG (.conf) целиком; имя записи = имя выхода
-    netbird-work  dotfox=netbird    поле management_url: адрес сервера управления рабочего NetBird
-    netbird-home  dotfox=netbird    поле management_url: адрес своего сервера NetBird на VPS
+    netbird-work  dotfox=netbird    заметка: «management_url: <адрес сервера управления рабочего NetBird>»
+    netbird-home  dotfox=netbird    заметка: «management_url: <адрес своего сервера NetBird на VPS>»
 
 Логины Keycloak (почта, пароль, TOTP) — обычные записи-логины, их скрипт не создаёт: у каждой должен быть URI
 страницы входа Keycloak — по нему посредник находит запись, когда NetBird просит вход.
@@ -27,8 +27,8 @@ import sys
 
 FOLDER = "VPN"
 
-HELP_DNS = ("DNS для всего ноутбука. address — адрес сервера (IP, или https://…/dns-query, или tls://…); "
-            "второй сервер — поле address2. via — имя записи-выхода VPN в этой папке, через который идти к серверу "
+HELP_DNS = ("DNS для всего ноутбука. В заметке по строке: «address: <адрес>» (IP, или https://…/dns-query, или tls://…) "
+            "и «via: <выход>» — имя записи-выхода VPN в этой папке, через который идти к серверу "
             "(нужно, если адрес доступен только внутри туннеля, как AmneziaDNS 172.29.172.254); пусто — по общим "
             "правилам. Сервер не отвечает — зарубежные имена не резолвятся (строгий режим).")
 HELP_EXIT = ("Вставь в заметку конфиг AmneziaWG целиком: в AmneziaVPN «Поделиться» → формат «оригинальный формат "
@@ -36,17 +36,14 @@ HELP_EXIT = ("Вставь в заметку конфиг AmneziaWG целико
              "Только гостевой ключ, не полный доступ. Строку DNS из конфига не используем — DNS задаёт запись vpn-dns. "
              "Имя записи = имя выхода в mihomo и на панели (латиница, без пробелов). "
              "Ещё сервер — ещё такая же запись в этой папке с dotfox=vpn-exit.")
-HELP_NB = ("management_url — адрес сервера управления NetBird (https://… с портом, как в `netbird up --management-url`). "
+HELP_NB = ("В заметке: «management_url: <адрес сервера управления NetBird>» (https://… с портом, как в `netbird up --management-url`). "
            "Вход (почта, пароль, TOTP) — в записи-логине Keycloak с URI страницы входа; здесь его не дублируем.")
 
 ITEMS = [
-    {"name": "vpn-dns", "notes": "", "fields": [("dotfox", "dns", 0), ("address", "", 0), ("via", "", 0),
-                                                 ("help", HELP_DNS, 0)]},
+    {"name": "vpn-dns", "notes": "address: \nvia: \n", "fields": [("dotfox", "dns", 0), ("help", HELP_DNS, 0)]},
     {"name": "awg-home", "notes": "", "fields": [("dotfox", "vpn-exit", 0), ("help", HELP_EXIT, 0)]},
-    {"name": "netbird-work", "notes": "", "fields": [("dotfox", "netbird", 0), ("management_url", "", 0),
-                                                      ("help", HELP_NB, 0)]},
-    {"name": "netbird-home", "notes": "", "fields": [("dotfox", "netbird", 0), ("management_url", "", 0),
-                                                      ("help", HELP_NB, 0)]},
+    {"name": "netbird-work", "notes": "management_url: \n", "fields": [("dotfox", "netbird", 0), ("help", HELP_NB, 0)]},
+    {"name": "netbird-home", "notes": "management_url: \n", "fields": [("dotfox", "netbird", 0), ("help", HELP_NB, 0)]},
 ]
 
 

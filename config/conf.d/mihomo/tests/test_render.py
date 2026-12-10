@@ -86,6 +86,25 @@ class ParseAwg(unittest.TestCase):
         self.assertEqual(mr.exits_from_env({"MIHOMO_EXIT_AWG_HOME": AWG, "PATH": "/bin"})[0]["name"], "awg-home")
 
 
+class Notes(unittest.TestCase):
+    def test_key_value_lines(self):
+        self.assertEqual(mr.parse_kv("address: 172.29.172.254\nvia: awg-home\n"),
+                         {"address": "172.29.172.254", "via": "awg-home"})
+
+    def test_tolerant_format(self):
+        self.assertEqual(mr.parse_kv("  Address = 172.29.172.254  \n\n VIA:awg-home"),
+                         {"address": "172.29.172.254", "via": "awg-home"})
+        self.assertEqual(mr.parse_kv("management_url: https://nb.example.org:443")["management_url"],
+                         "https://nb.example.org:443")       # двоеточие в значении остаётся
+
+    def test_dns_from_env_notes(self):
+        self.assertEqual(mr.dns_from_env({"MIHOMO_DNS": "address: 172.29.172.254\nvia: awg-home"}),
+                         {"address": "172.29.172.254", "via": "awg-home"})
+        self.assertIsNone(mr.dns_from_env({"PATH": "/bin"}))
+        with self.assertRaises(ValueError):
+            mr.dns_from_env({"MIHOMO_DNS": "via: awg-home"})   # без address — ошибка, а не тихий публичный DNS
+
+
 class Assemble(unittest.TestCase):
     def test_no_secrets_keeps_base(self):
         self.assertEqual(mr.assemble(BASE, None, False), BASE)

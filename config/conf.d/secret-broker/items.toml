@@ -21,7 +21,7 @@ match = ["http://127.0.0.1:19090"]
 [items.vpn-dns]
 title = "VPN · DNS"
 ref = "bw://vpn-dns"
-fields = ["fields.address", "fields.via"]
+fields = ["notes"]
 
 [items.awg-home]
 title = "VPN · выход awg-home"
@@ -31,12 +31,12 @@ fields = ["notes"]
 [items.netbird-work]
 title = "NetBird (работа) · сервер"
 ref = "bw://netbird-work"
-fields = ["fields.management_url"]
+fields = ["notes"]
 
 [items.netbird-home]
 title = "NetBird (дом) · сервер"
 ref = "bw://netbird-home"
-fields = ["fields.management_url"]
+fields = ["notes"]
 
 # Проверка брокера без сейфа: публичные строки (password → sb-selftest-ok, username → selftest,
 # totp → 000000), не секреты. sb-selftest — без окна (policy.toml), sb-selftest-ask — с окном:
