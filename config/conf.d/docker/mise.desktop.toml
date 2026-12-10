@@ -21,9 +21,10 @@
 #   контейнеров не работают (процесса на хосте нет) — только домены/IP.
 # • Подсети Docker обязаны лежать в 172.16.0.0/12: этот диапазон исключён из TUN (route-exclude-address
 #   в mihomo/config.yaml) и разрешён kill switch'ом (set lan4). Иначе хост → контейнер ушёл бы в TUN,
-#   а опубликованные порты (DNAT в 172.17.x) перехватывались бы mihomo. Поэтому ниже daemon.json:
-#   пул 172.17.0.0/16 кусками /24, без запасного 192.168.0.0/16 у Docker по умолчанию (пересекается
-#   с домашними сетями).
+#   а опубликованные порты (DNAT в 172.17.x) перехватывались бы mihomo. Поэтому daemon.json пишет
+#   netpool: один /16 из 172.16.0.0/12, свободный от списков VPN (mihomo lists/*-cidr — потом из
+#   1Password) и живых маршрутов (Wi-Fi, NetBird), кусками /24, без запасного 192.168.0.0/16 Docker'а.
+#   Сторож netpool-watch на каждое изменение маршрутов проверяет пересечение и шлёт уведомление.
 # • ⚠️ Kill switch (netguard/killswitch.nft) висит только на хуке output. Транзит контейнеров его не
 #   проходит: упал mihomo (его nftables-таблица и ip rule исчезли) — контейнеры пойдут в интернет напрямую
 #   через MASQUERADE Docker. Нужна цепочка forward в netguard (предложение — в отчёте, файл не правлен).
@@ -54,6 +55,8 @@ fingerprint = "9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"
 # ca-certificates, git, procps, xz-utils — есть; pigz — только ускоряет распаковку;
 # docker-ce-rootless-extras — для rootless-режима, его не используем.
 "apt:apparmor" = "latest"
+"apt:python3" = "latest"        # netpool
+"apt:libnotify-bin" = "latest"  # notify-send для сторожа netpool
 
 # Группа docker = root без пароля (docker run -v /:/host). Даём только своему пользователю.
 # Группу заводим сами (accounts идут до пакетов): тогда пользователя можно добавить в неё в том же
@@ -63,30 +66,32 @@ fingerprint = "9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"
 [bootstrap.groups.docker]
 system = true
 
-# daemon.json — до установки пакета, чтобы dockerd с первого старта поднял docker0 в нужной подсети.
-[bootstrap.directories."/etc/docker"]
-mode = "0755"
-phase = "pre-packages"
+# Пул адресов Docker не вписан руками: его выбирает netpool (см. сам скрипт) из того же реестра,
+# что у VPN-стека. Хук — после пакетов (нужен python3); при первом прогоне dockerd стартует со своим
+# 172.17.0.0/16, netpool сразу пишет daemon.json и перезапускает Docker (контейнеров ещё нет).
+# Есть запущенные контейнеры — перезапуск откладывается до следующего make install.
+[bootstrap.hooks.post-packages]
+description = "docker: пул подсетей без пересечений с сетями машины и VPN (netpool)"
+run = 'python3 -I "$HOME/.config/mise/conf.d/docker/netpool" apply'
 
-[bootstrap.files."/etc/docker/daemon.json"]
-content = """
-{
-  "default-address-pools": [
-    { "base": "172.17.0.0/16", "size": 24 }
-  ]
-}
-"""
+[bootstrap.files."/usr/local/bin/netpool"]
+source = "netpool"
 owner = "root"
 group = "root"
-mode = "0644"
-phase = "pre-packages"
-notify = ["docker"]
+mode = "0755"
 
-# postinst сам включает и запускает docker. Правка daemon.json → перезапуск, но только когда нет
-# работающих контейнеров (иначе отложить до следующего bootstrap). Пул адресов действует для новых
-# сетей; уже созданные сети Docker не перекраивает.
+# Сторож: новый маршрут (NetBird прислал подсеть после входа, сменилась Wi-Fi-сеть) пересёкся с пулом
+# Docker → уведомление «перезапусти make install». Пользовательская служба — уведомления идут в сессию.
+[bootstrap.services.netpool-watch]
+scope = "user"
+description = "netpool: сеть Docker не должна пересекаться с маршрутами VPN"
+command = "/usr/local/bin/netpool watch"
+restart = "on-failure"
+wanted_by = ["graphical-session.target"]
+part_of = ["graphical-session.target"]
+after = ["graphical-session.target"]
+
+# postinst сам включает и запускает docker; перезапуском после смены пула управляет netpool.
 [bootstrap.services.docker]
 state = "running"
 enabled = true
-on_change = "restart"
-restart_when = { run = 'n=$(sudo -n docker ps -q) && [ -z "$n" ]', timeout = "2m", on_timeout = "skip" }

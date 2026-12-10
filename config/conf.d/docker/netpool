@@ -1,0 +1,218 @@
+#!/usr/bin/python3 -I
+"""netpool — пул подсетей Docker без пересечений с сетями машины и VPN (dotfiles, config/conf.d/docker).
+
+Пул руками не вписан: он выбирается из свободного места в 172.16.0.0/12. Этот диапазон mihomo
+не пускает в TUN, а kill switch пропускает как локальный, так что сети контейнеров с ними стыкуются сами.
+
+Что считается занятым (один реестр — те же источники, что у VPN-стека):
+  * личные списки подсетей VPN: /etc/mihomo/lists/{work,home}-cidr.txt — их ставит mihomo/setup.sh
+    из lists/*.local.txt (потом — из 1Password), и сами исходники lists/*-cidr.local.txt в чекауте;
+  * все живые маршруты машины (Wi-Fi, NetBird wt0 и пришедшие по нему маршруты, …), кроме своих
+    (docker0, br-*, veth*), TUN mihomo (Meta) и маршрутов по умолчанию.
+
+Команды:
+  netpool apply   выбрать пул и записать /etc/docker/daemon.json (через sudo). Текущий пул, пока он
+                  свободен, не меняется — сети контейнеров не переезжают без причины. Изменился файл —
+                  перезапуск Docker, только если нет запущенных контейнеров. Зовётся хуком mise.
+  netpool check   пересекается ли текущий пул с занятым; код 1 и список, если да.
+  netpool watch   сторож (user-служба): на каждое изменение маршрутов — check; новое пересечение —
+                  уведомление «перезапусти make install».
+"""
+import ipaddress
+import json
+import os
+import subprocess
+import sys
+import time
+
+DAEMON_JSON = "/etc/docker/daemon.json"
+SPACE = ipaddress.ip_network("172.16.0.0/12")
+POOL_PREFIX = 16          # один пул /16 на машину
+SUBNET_SIZE = 24          # сети контейнеров внутри пула
+OWN_DEVS = ("docker", "br-", "veth")
+SKIP_DEVS = ("lo", "Meta")
+LIST_FILES = ["/etc/mihomo/lists/work-cidr.txt", "/etc/mihomo/lists/home-cidr.txt"]
+HOME = os.path.expanduser("~")
+LOCAL_LISTS = [
+    os.path.join(HOME, ".config/mise/conf.d/mihomo/lists/work-cidr.local.txt"),
+    os.path.join(HOME, ".config/mise/conf.d/mihomo/lists/home-cidr.local.txt"),
+]
+
+
+def read_lists():
+    """(сеть, откуда) из списков VPN; строки — CIDR, '#' — комментарий."""
+    out = []
+    for path in LIST_FILES + LOCAL_LISTS:
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.split("#", 1)[0].strip()
+                    if not line:
+                        continue
+                    try:
+                        net = ipaddress.ip_network(line, strict=False)
+                    except ValueError:
+                        continue
+                    if net.version == 4:
+                        out.append((net, os.path.basename(path)))
+        except OSError:
+            pass
+    return out
+
+
+def read_routes():
+    """(сеть, откуда) из живых маршрутов всех таблиц, кроме своих, TUN и default."""
+    try:
+        raw = subprocess.run(["ip", "-4", "-j", "route", "show", "table", "all"],
+                             capture_output=True, text=True, check=True).stdout
+        routes = json.loads(raw or "[]")
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return []
+    out = []
+    for r in routes:
+        dst, dev = r.get("dst", ""), r.get("dev", "")
+        if r.get("type") in ("local", "broadcast", "multicast") or dst in ("", "default"):
+            continue
+        if dev in SKIP_DEVS or dev.startswith(OWN_DEVS):
+            continue
+        try:
+            net = ipaddress.ip_network(dst if "/" in dst else dst + "/32", strict=False)
+        except ValueError:
+            continue
+        if net.prefixlen == 0:
+            continue
+        out.append((net, f"маршрут через {dev}" if dev else "маршрут"))
+    return out
+
+
+def reserved():
+    return read_lists() + read_routes()
+
+
+def current_pool():
+    try:
+        with open(DAEMON_JSON, encoding="utf-8") as f:
+            pools = json.load(f).get("default-address-pools") or []
+        return ipaddress.ip_network(pools[0]["base"])
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
+def conflicts(pool, busy):
+    return [(n, src) for n, src in busy if n.overlaps(pool)]
+
+
+def pick(busy):
+    cur = current_pool()
+    if cur is not None and cur.subnet_of(SPACE) and not conflicts(cur, busy):
+        return cur
+    # 172.17 первым — так Docker делает по умолчанию; 172.16 последним (его часто берут офисные сети)
+    cands = list(SPACE.subnets(new_prefix=POOL_PREFIX))
+    cands = cands[1:] + cands[:1]
+    for c in cands:
+        if not conflicts(c, busy):
+            return c
+    return None
+
+
+def render(pool):
+    return json.dumps({
+        "default-address-pools": [{"base": str(pool), "size": SUBNET_SIZE}],
+    }, indent=2) + "\n"
+
+
+def containers_running():
+    r = subprocess.run(["sudo", "-n", "docker", "ps", "-q"], capture_output=True, text=True)
+    return r.returncode != 0 or bool(r.stdout.strip())
+
+
+def cmd_apply():
+    busy = reserved()
+    pool = pick(busy)
+    if pool is None:
+        print("netpool: в 172.16.0.0/12 нет свободного /16 — пул Docker не меняю", file=sys.stderr)
+        return 1
+    new = render(pool)
+    try:
+        with open(DAEMON_JSON, encoding="utf-8") as f:
+            old = f.read()
+    except OSError:
+        old = None
+    if old == new:
+        return 0
+    subprocess.run(["sudo", "install", "-d", "-m", "0755", "/etc/docker"], check=True)
+    subprocess.run(["sudo", "sh", "-c", f"cat > {DAEMON_JSON}.new && chmod 0644 {DAEMON_JSON}.new"
+                    f" && mv {DAEMON_JSON}.new {DAEMON_JSON}"], input=new, text=True, check=True)
+    print(f"netpool: пул Docker {pool} (/{SUBNET_SIZE} на сеть) → {DAEMON_JSON}")
+    if subprocess.run(["systemctl", "is-active", "-q", "docker"]).returncode == 0:
+        if containers_running():
+            print("netpool: есть запущенные контейнеры — Docker перезапущу при следующем make install",
+                  file=sys.stderr)
+        else:
+            subprocess.run(["sudo", "systemctl", "restart", "docker"], check=True)
+            print("netpool: Docker перезапущен")
+    return 0
+
+
+def describe(found):
+    return ", ".join(f"{n} ({src})" for n, src in found)
+
+
+def cmd_check():
+    pool = current_pool()
+    if pool is None:
+        print("netpool: пул Docker не задан (make install)")
+        return 0
+    found = conflicts(pool, reserved())
+    if found:
+        print(f"netpool: пул Docker {pool} пересекается: {describe(found)}")
+        return 1
+    print(f"netpool: пул Docker {pool} свободен")
+    return 0
+
+
+def notify(title, body):
+    try:
+        subprocess.run(["notify-send", "-a", "Сеть", "-u", "critical", "-c", "x-dotfox.network",
+                        "-i", "network-error", title, body], timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"netpool: уведомление не ушло ({e}): {title}: {body}", file=sys.stderr)
+
+
+def cmd_watch():
+    last = None
+
+    def tick():
+        nonlocal last
+        pool = current_pool()
+        found = conflicts(pool, reserved()) if pool else []
+        key = tuple(sorted(str(n) for n, _ in found))
+        if found and key != last:
+            notify("Сеть Docker пересекается с VPN",
+                   f"Пул контейнеров {pool} совпал с {describe(found)}. "
+                   "Контейнеры и эта сеть могут не видеть друг друга — запусти make install.")
+        last = key
+
+    tick()
+    mon = subprocess.Popen(["ip", "-4", "monitor", "route"], stdout=subprocess.PIPE, text=True)
+    pending = 0.0
+    os.set_blocking(mon.stdout.fileno(), False)
+    while mon.poll() is None:
+        line = mon.stdout.readline()
+        if line:
+            pending = time.monotonic() + 3      # маршруты приходят пачкой — проверяем, когда утихнет
+            continue
+        if pending and time.monotonic() >= pending:
+            pending = 0.0
+            tick()
+        time.sleep(0.5)
+    return 1
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    return {"apply": cmd_apply, "check": cmd_check, "watch": cmd_watch}.get(cmd, lambda: print(__doc__) or 2)()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
