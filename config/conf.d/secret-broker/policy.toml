@@ -9,14 +9,23 @@
 action = "ask"
 grant_ttl = "15m"       # кнопка «На 15 минут»: тот же запросчик × запись × поле × способ, та же вкладка
 timeout = "60s"         # не ответил — отказ
+locked_wait = "30m"     # экран заблокирован: таймер стоит, окно покажется после разблокировки (но не дольше)
 allow_stdout = false    # `sb get` (значение в вывод — его увидит модель) — только где разрешено явно
 
 # Окно одобрения — плагин Noctalia dotfox/secret-approve (noctalia/secret-approve/).
-# Отвечать на запросы может только процесс, у которого в цепочке предков есть этот exe.
+# Отвечать на запросы может только процесс, у которого в цепочке предков есть этот exe, и только с
+# ключом, который брокер передал именно этому окну (panel-open … <id>:<ключ>).
+#
+# Фокус: окно запросчика (терминал с агентом) в фокусе — окно одобрения берёт клавиатуру
+# (Enter = «Разрешить», Esc = «Отклонить»). Не в фокусе — человек занят другим окном: окно
+# появляется поверх, но клавиатуру не отбирает (approve-quiet, только мышью).
 [approver]
 exe = ["/usr/bin/noctalia"]
 open_command = ["/usr/bin/noctalia", "msg", "panel-open", "dotfox/secret-approve:approve"]
 close_command = ["/usr/bin/noctalia", "msg", "panel-close", "dotfox/secret-approve:approve"]
+open_quiet_command = ["/usr/bin/noctalia", "msg", "panel-open", "dotfox/secret-approve:approve-quiet"]
+close_quiet_command = ["/usr/bin/noctalia", "msg", "panel-close", "dotfox/secret-approve:approve-quiet"]
+focus_command = ["/usr/bin/niri", "msg", "--json", "focused-window"]
 
 # MVP: тот же bw serve, что у плагина noctalia/bitwarden (Super+\ → /bw открывает сейф).
 # Позже: свой bw serve у брокера — "unix:///run/secret-broker/bw.sock" (Host-заголовок #22867 учтён).
@@ -26,6 +35,7 @@ url = "http://127.0.0.1:8087"
 # ── Кто просит ────────────────────────────────────────────────────────────────────────────────
 # Узнаём по бинарнику (/proc/<pid>/exe, от ядра, а не из argv[0]) в цепочке предков `sb`:
 # ближайший совпавший выигрывает. Не узнали → «unknown» (через SSH — kind «remote»).
+# title — запасное имя; в окне имя берётся из переводов плагина (requester.<name>), если оно там есть.
 # exe: маски пути (~, * — без «/», ** — что угодно); argv: маски всей командной строки того же процесса.
 
 [[requesters]]
@@ -50,7 +60,7 @@ argv = ["*hermes*"]
 
 [[requesters]]
 name = "make-secrets"
-title = "make secrets"
+title = "Dotfiles setup"
 kind = "tool"
 exe = ["/usr/bin/make"]
 argv = ["make secrets*", "make -C * secrets*"]

@@ -26,7 +26,7 @@ ref = "selftest://"
 fields = ["password"]
 
 [items.sb-selftest-ask]
-title = "sb self-test (window)"
+title = "sb self-test"
 ref = "selftest://"
 fields = ["username", "password", "totp"]
 

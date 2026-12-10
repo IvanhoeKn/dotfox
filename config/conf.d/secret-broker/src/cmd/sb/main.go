@@ -4,7 +4,7 @@
 //	sb get sb://запись/поле        значение в stdout (только если в policy.toml allow_stdout)
 //	sb status | sb log [-n N] | sb check | sb version
 //	sb daemon                      (= secret-brokerd)
-//	sb approver pending|show [id]|decide <id> allow_once|allow_ttl|deny   (для окна Noctalia)
+//	sb approver pending|show [id]|decide <id> allow_once|allow_ttl|deny <ключ окна>   (для окна Noctalia)
 package main
 
 import (
@@ -351,7 +351,7 @@ func cmdDaemon() error {
 
 func cmdApprover(args []string) error {
 	if len(args) == 0 {
-		return errors.New("sb approver pending|show [id]|decide <id> <decision>")
+		return errors.New("sb approver pending|show [id]|decide <id> <decision> <token>")
 	}
 	var req proto.Request
 	switch args[0] {
@@ -363,10 +363,11 @@ func cmdApprover(args []string) error {
 			req.ID = args[1]
 		}
 	case "decide":
-		if len(args) != 3 {
-			return errors.New("sb approver decide <id> allow_once|allow_ttl|deny")
+		// ключ окна брокер передал панели при открытии (panel-open … <id>:<ключ>)
+		if len(args) != 4 {
+			return errors.New("sb approver decide <id> allow_once|allow_ttl|deny <token>")
 		}
-		req = proto.Request{Op: proto.OpDecide, ID: args[1], Decision: args[2]}
+		req = proto.Request{Op: proto.OpDecide, ID: args[1], Decision: args[2], Token: args[3]}
 	default:
 		return errors.New("sb approver pending|show|decide")
 	}

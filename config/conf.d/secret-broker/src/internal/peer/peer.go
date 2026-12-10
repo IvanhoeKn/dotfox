@@ -185,6 +185,21 @@ func anchor(procRoot string, chain []Process) Process {
 	return chain[0]
 }
 
+// Getenv — одна переменная из /proc/<pid>/environ (окружение на момент запуска процесса).
+// Остальные переменные не возвращаются и не логируются: в окружении бывают секреты.
+func Getenv(procRoot string, pid int, name string) string {
+	b, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "environ"))
+	if err != nil {
+		return ""
+	}
+	for _, kv := range strings.Split(string(b), "\x00") {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 // Exe — путь бинарника без пометки « (deleted)» (бинарник заменили после запуска).
 func (p Process) ExePath() string { return strings.TrimSuffix(p.Exe, " (deleted)") }
 

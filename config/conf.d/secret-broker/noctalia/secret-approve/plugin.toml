@@ -1,14 +1,18 @@
 # Окно одобрения посредника секретов (secret-brokerd, docs/backlog.md п. 65).
-# Брокер открывает панель сам: `noctalia msg panel-open dotfox/secret-approve:approve <id запроса>`;
-# панель читает запрос `sb approver show <id>` и отвечает `sb approver decide <id> …`. Значений секретов
-# панель не видит никогда. Брокер верит ответу, только если в цепочке ответчика есть /usr/bin/noctalia.
+# Брокер открывает панель сам: `noctalia msg panel-open dotfox/secret-approve:approve <id>:<ключ>`;
+# панель читает запрос `sb approver show <id>` и отвечает `sb approver decide <id> … <ключ>`. Значений
+# секретов панель не видит никогда. Брокер верит ответу, только если в цепочке ответчика есть
+# /usr/bin/noctalia и ключ — тот, что он дал этому окну.
+#
+# Две панели с одним кодом: approve берёт клавиатуру (окно запросчика в фокусе — человек ждёт ответа),
+# approve-quiet не берёт (человек печатает в другом окне — не отбираем фокус, отвечают мышью).
 #
 # Панель, а не уведомление: работает и в «Фокусе» (DND), слой overlay — поверх полноэкранных окон.
 # plugin_api 43: layer в манифесте (30), height = "content" (42), роли surface_container (43).
 
 id = "dotfox/secret-approve"
 name = "Secret approval"
-version = "0.1.0"
+version = "0.2.0"
 plugin_api = 43
 author = "dotfox"
 license = "MIT"
@@ -31,3 +35,16 @@ keyboard_focus = "exclusive"
 dismiss_on_outside_click = false
 # Enter = «Разрешить» (после задержки против промаха); Esc закрывает панель хостом → «Отклонить»
 capture_keys = ["Return"]
+
+# Тот же код, но без клавиатуры: ни Enter, ни Esc сюда не попадут, фокус остаётся у текущего окна.
+[[panel]]
+id = "approve-quiet"
+entry = "approve.luau"
+width = 440
+height = "content"
+max_height = 640
+placement = "floating"
+position = "center"
+layer = "overlay"
+keyboard_focus = "none"
+dismiss_on_outside_click = false

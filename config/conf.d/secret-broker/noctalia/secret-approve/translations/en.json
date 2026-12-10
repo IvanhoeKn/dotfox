@@ -3,40 +3,64 @@
   "and": " and ",
   "loading": "Loading the request…",
   "title": {
-    "one": "{who} wants {fields}",
-    "many": "{who} wants access to several items"
+    "one": "{who} wants access to {item}",
+    "many": {
+      "one": "{who} wants access to {n} item",
+      "other": "{who} wants access to {n} items"
+    }
+  },
+  "requester": {
+    "claude-code": "Claude Code",
+    "hermes": "Hermes",
+    "codex": "Codex",
+    "make-secrets": "Dotfiles setup"
   },
   "who": {
-    "remote": "A process over SSH",
-    "detached": "A detached program",
-    "program": "Program “{name}”",
-    "via_ssh": "over SSH"
+    "ssh_from": "A command over SSH from {host}",
+    "ssh": "A command over SSH",
+    "background": "Background command {name}",
+    "unknown": "An unknown program"
   },
   "field": {
     "password": "the password",
     "username": "the username",
-    "totp": "the TOTP code",
+    "totp": "a one-time code",
     "notes": "the notes",
-    "uri": "the URI",
-    "custom": "field “{name}”"
+    "uri": "the URL",
+    "custom": "the “{name}” field"
+  },
+  "need": {
+    "many": "Needs {fields}",
+    "one": {
+      "password": "Needs the password",
+      "username": "Needs the username",
+      "totp": "Needs a one-time code",
+      "notes": "Needs the notes",
+      "uri": "Needs the URL",
+      "custom": "Needs the “{name}” field"
+    }
+  },
+  "dest": {
+    "env": {
+      "one": "sent only to {cmd}",
+      "many": "sent only to {cmd}",
+      "all": "Sent only to {cmd}"
+    },
+    "stdout": "The value will be printed where the model can read it"
+  },
+  "reason": {
+    "quoted": "“{text}”"
   },
   "fact": {
-    "who": "Who",
-    "delivery": "Goes to",
     "command": "Command",
     "cwd": "Folder",
     "program": "Program",
     "chain": "Process chain",
-    "reason": "Why",
+    "ssh": "SSH",
+    "ssh_from": "from {host}",
+    "item": "Item",
     "rule": "Rule",
-    "request": "Request"
-  },
-  "delivery": {
-    "env": "the command’s environment",
-    "stdout": "output — the model will see the value"
-  },
-  "reason": {
-    "unverified": "as stated by the program, not verified"
+    "coalesced": "Identical requests"
   },
   "timer": "Denied in {s} s if you don’t answer",
   "queue": "{n} more waiting",

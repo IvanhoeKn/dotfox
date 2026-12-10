@@ -35,6 +35,9 @@ type Request struct {
 	Reason   string   `json:"reason,omitempty"`   // «зачем» со слов агента
 	ID       string   `json:"id,omitempty"`
 	Decision string   `json:"decision,omitempty"`
+	// Token — одноразовый ключ окна: брокер отдаёт его только тому экземпляру панели, который
+	// открыл для этого запроса. Решение без него (или со старым) не принимается.
+	Token string `json:"token,omitempty"`
 }
 
 type Response struct {

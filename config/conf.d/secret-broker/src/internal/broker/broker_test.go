@@ -10,11 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"dotfox.dev/secret-broker/internal/audit"
 	"dotfox.dev/secret-broker/internal/backend"
+	"dotfox.dev/secret-broker/internal/peer"
+	"dotfox.dev/secret-broker/internal/policy"
 	"dotfox.dev/secret-broker/internal/proto"
 )
 
@@ -48,21 +51,25 @@ func (f *fakeBackend) Get(_ context.Context, target, field string) (string, erro
 	return v, nil
 }
 
-// fakeUI запоминает, что показывали, и сразу «нажимает» заданную кнопку.
+// fakeUI запоминает, что показывали (и с каким ключом окна), и сразу «нажимает» заданную кнопку.
 type fakeUI struct {
 	mu     sync.Mutex
 	shown  []string
+	tokens []string
+	quiet  []bool
 	closed int
-	answer func(id string)
+	answer func(id, token string)
 }
 
-func (u *fakeUI) Show(id string) error {
+func (u *fakeUI) Show(id, token string, quiet bool) error {
 	u.mu.Lock()
 	u.shown = append(u.shown, id)
+	u.tokens = append(u.tokens, token)
+	u.quiet = append(u.quiet, quiet)
 	a := u.answer
 	u.mu.Unlock()
 	if a != nil {
-		go a(id)
+		go a(id, token)
 	}
 	return nil
 }
@@ -72,12 +79,22 @@ func (u *fakeUI) count() (int, int) {
 	defer u.mu.Unlock()
 	return len(u.shown), u.closed
 }
+func (u *fakeUI) last() (id, token string, quiet bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	n := len(u.shown) - 1
+	if n < 0 {
+		return "", "", false
+	}
+	return u.shown[n], u.tokens[n], u.quiet[n]
+}
 
 const pol = `
 [defaults]
 action = "ask"
 grant_ttl = "15m"
 timeout = "%TIMEOUT%"
+locked_wait = "%LOCKED%"
 
 [[requesters]]
 name = "test-agent"
@@ -115,20 +132,27 @@ ref = "selftest://"
 `
 
 type env struct {
-	srv  *Server
-	ui   *fakeUI
-	bw   *fakeBackend
-	sock string
-	dir  string
+	srv     *Server
+	ui      *fakeUI
+	bw      *fakeBackend
+	cfg     *policy.Config
+	sock    string
+	dir     string
+	locked  atomic.Bool
+	focused atomic.Bool
 }
 
-func setup(t *testing.T, timeout string) *env {
+func setup(t *testing.T, timeout string, lockedWait ...string) *env {
 	t.Helper()
 	dir := t.TempDir()
 	exe, _ := os.Executable()
 	// клиент в тестах — сам тестовый бинарник (он и есть «sb»), а «агент» — его родитель (go test)
 	parent, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", os.Getppid()))
-	p := strings.NewReplacer("%EXE%", parent, "%TIMEOUT%", timeout).Replace(pol)
+	lw := "30m"
+	if len(lockedWait) > 0 {
+		lw = lockedWait[0]
+	}
+	p := strings.NewReplacer("%EXE%", parent, "%TIMEOUT%", timeout, "%LOCKED%", lw).Replace(pol)
 	os.WriteFile(filepath.Join(dir, "policy.toml"), []byte(p), 0o600)
 	os.WriteFile(filepath.Join(dir, "items.toml"), []byte(items), 0o600)
 	lg, err := audit.Open(filepath.Join(dir, "state", "audit.jsonl"))
@@ -140,9 +164,18 @@ func setup(t *testing.T, timeout string) *env {
 		"keycloak-corp/username": "kc-user",
 	}}
 	ui := &fakeUI{}
+	e := &env{ui: ui, bw: bw, dir: dir}
+	e.focused.Store(true)
 	s := &Server{
 		CfgDir: dir, Home: "/home/x", ProcRoot: "/proc", SelfExe: exe, Audit: lg, UI: ui,
 		Backends: map[string]backend.Backend{"bw": bw, "selftest": backend.Selftest{}},
+		Tick:     10 * time.Millisecond,
+		Locked:   e.locked.Load,
+		Focused:  func(*policy.Config, []peer.Process) bool { return e.focused.Load() },
+	}
+	cfg, err := policy.Load(dir, "/home/x")
+	if err != nil {
+		t.Fatal(err)
 	}
 	sock := filepath.Join(dir, "run", "sock")
 	l, err := Listen(sock)
@@ -151,7 +184,8 @@ func setup(t *testing.T, timeout string) *env {
 	}
 	t.Cleanup(func() { l.Close() })
 	go s.Serve(l)
-	return &env{srv: s, ui: ui, bw: bw, sock: sock, dir: dir}
+	e.srv, e.cfg, e.sock = s, cfg, sock
+	return e
 }
 
 func (e *env) get(t *testing.T, delivery string, refs ...string) *proto.Response {
@@ -163,11 +197,37 @@ func (e *env) get(t *testing.T, delivery string, refs ...string) *proto.Response
 	return r
 }
 
-func (e *env) decide(dec string) func(string) {
-	return func(id string) {
+func (e *env) decide(dec string) func(string, string) {
+	return func(id, token string) {
 		// так отвечает окно; проверку «ответчик — потомок noctalia» тестирует TestApproverIdentity
-		e.srv.approver(proto.Request{Op: proto.OpDecide, ID: id, Decision: dec})
+		e.srv.approver(e.cfg, proto.Request{Op: proto.OpDecide, ID: id, Decision: dec, Token: token})
 	}
+}
+
+// getAsync — запрос в фоне (как агент, который ждёт окна).
+func (e *env) getAsync(t *testing.T, refs ...string) chan *proto.Response {
+	ch := make(chan *proto.Response, 1)
+	go func() {
+		r, err := proto.Call(e.sock, proto.Request{Op: proto.OpGet, Refs: refs, Delivery: "env", Command: []string{"true"}}, 30*time.Second)
+		if err != nil {
+			r = &proto.Response{Error: err.Error()}
+		}
+		ch <- r
+	}()
+	return ch
+}
+
+// waitShown ждёт n-го показа окна.
+func (e *env) waitShown(t *testing.T, n int) {
+	t.Helper()
+	for i := 0; i < 300; i++ {
+		if got, _ := e.ui.count(); got >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got, _ := e.ui.count()
+	t.Fatalf("window shown %d times, want %d", got, n)
 }
 
 func TestAllowByPolicyNoPrompt(t *testing.T) {
@@ -337,12 +397,12 @@ func TestApproverIdentity(t *testing.T) {
 func TestSummaryAndQueue(t *testing.T) {
 	e := setup(t, "60s")
 	got := make(chan Summary, 2)
-	e.ui.answer = func(id string) {
-		resp := e.srv.approver(proto.Request{Op: proto.OpShow, ID: id})
+	e.ui.answer = func(id, token string) {
+		resp := e.srv.approver(e.cfg, proto.Request{Op: proto.OpShow, ID: id})
 		var s Summary
 		json.Unmarshal(resp.Summary, &s)
 		got <- s
-		e.srv.approver(proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.AllowOnce})
+		e.srv.approver(e.cfg, proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.AllowOnce, Token: token})
 	}
 	r, _ := proto.Call(e.sock, proto.Request{Op: proto.OpGet, Delivery: "env", Reason: "login to cluster",
 		Refs: []string{"sb://keycloak-corp/password", "sb://keycloak-corp/username"}, Command: []string{"kc-login", "--prod"}}, 30*time.Second)
@@ -351,11 +411,157 @@ func TestSummaryAndQueue(t *testing.T) {
 	}
 	s := <-got
 	if s.Who.Name != "test-agent" || s.Who.Title != "Test agent" || len(s.Items) != 1 || len(s.Items[0].Fields) != 2 ||
-		s.Command != "kc-login --prod" || s.Reason != "login to cluster" || s.GrantTTL != 900 || s.ExpiresIn < 55 || s.Delivery != "env" {
+		s.Command != "kc-login --prod" || s.Reason != "login to cluster" || s.GrantTTL != 900 || s.ExpiresIn < 55 || s.Delivery != "env" ||
+		s.CommandName != "kc-login" || s.Coalesced != 1 || s.Quiet {
 		t.Fatalf("summary: %+v", s)
 	}
 	b, _ := json.Marshal(s)
 	if strings.Contains(string(b), "kc-NOT-REAL") {
 		t.Fatal("summary leaks a value")
+	}
+}
+
+func TestDecisionNeedsWindowToken(t *testing.T) {
+	e := setup(t, "60s")
+	res := e.getAsync(t, "sb://mihomo-api/password")
+	e.waitShown(t, 1)
+	id, token, _ := e.ui.last()
+	for _, bad := range []string{"", "0000", token + "x"} {
+		r := e.srv.approver(e.cfg, proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.AllowOnce, Token: bad})
+		if r.OK || r.Error != "bad_token" {
+			t.Fatalf("token %q: %+v", bad, r)
+		}
+	}
+	if r := e.srv.approver(e.cfg, proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.AllowOnce, Token: token}); !r.OK {
+		t.Fatalf("right token: %+v", r)
+	}
+	if r := <-res; !r.OK {
+		t.Fatalf("request: %+v", r)
+	}
+	// ключ одноразовый: запрос решён — второй раз тем же ключом нельзя
+	if r := e.srv.approver(e.cfg, proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.Deny, Token: token}); r.OK {
+		t.Fatal("token reused")
+	}
+}
+
+func TestDuplicateRequestsShareOneWindow(t *testing.T) {
+	e := setup(t, "60s")
+	a := e.getAsync(t, "sb://mihomo-api/password")
+	e.waitShown(t, 1)
+	b := e.getAsync(t, "sb://mihomo-api/password")
+	// второй такой же запрос присоединился к первому
+	for i := 0; ; i++ {
+		e.srv.mu.Lock()
+		n := 0
+		for _, pr := range e.srv.pending {
+			n = pr.waiters
+		}
+		e.srv.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if i > 300 {
+			t.Fatal("duplicate did not join")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	id, token, _ := e.ui.last()
+	resp := e.srv.approver(e.cfg, proto.Request{Op: proto.OpShow, ID: id})
+	var sum Summary
+	json.Unmarshal(resp.Summary, &sum)
+	if sum.Coalesced != 2 || sum.Queue != 0 {
+		t.Fatalf("summary: coalesced %d queue %d", sum.Coalesced, sum.Queue)
+	}
+	e.decide(proto.AllowOnce)(id, token)
+	for _, ch := range []chan *proto.Response{a, b} {
+		if r := <-ch; !r.OK || mac(r.Values["sb://mihomo-api/password"]) != mac("mihomo-NOT-REAL") {
+			t.Fatalf("waiter: %+v", r)
+		}
+	}
+	if n, _ := e.ui.count(); n != 1 {
+		t.Fatalf("shown %d, want 1", n)
+	}
+	// другой запрос (другое поле) — своё окно
+	e.ui.answer = e.decide(proto.Deny)
+	if r := e.get(t, "env", "sb://keycloak-corp/password"); r.Error != "denied" {
+		t.Fatalf("other: %+v", r)
+	}
+}
+
+func TestLockedScreenWaitsForUnlock(t *testing.T) {
+	e := setup(t, "300ms")
+	e.locked.Store(true)
+	res := e.getAsync(t, "sb://mihomo-api/password")
+	// заблокировано дольше таймаута: окна нет, отказа тоже
+	time.Sleep(700 * time.Millisecond)
+	if n, _ := e.ui.count(); n != 0 {
+		t.Fatal("shown while locked")
+	}
+	select {
+	case r := <-res:
+		t.Fatalf("finished while locked: %+v", r)
+	default:
+	}
+	e.ui.answer = e.decide(proto.AllowOnce)
+	e.locked.Store(false)
+	if r := <-res; !r.OK {
+		t.Fatalf("after unlock: %+v", r)
+	}
+}
+
+func TestLockHidesWindowAndInvalidatesToken(t *testing.T) {
+	e := setup(t, "60s")
+	res := e.getAsync(t, "sb://mihomo-api/password")
+	e.waitShown(t, 1)
+	id, oldToken, _ := e.ui.last()
+	e.locked.Store(true)
+	for i := 0; ; i++ {
+		if _, c := e.ui.count(); c >= 1 {
+			break
+		}
+		if i > 300 {
+			t.Fatal("window not hidden on lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// панель, закрытая блокировкой, шлёт «Отклонить» со старым ключом — не считается
+	if r := e.srv.approver(e.cfg, proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.Deny, Token: oldToken}); r.OK {
+		t.Fatal("stale window decided")
+	}
+	e.ui.answer = e.decide(proto.AllowOnce)
+	e.locked.Store(false)
+	e.waitShown(t, 2)
+	if r := <-res; !r.OK {
+		t.Fatalf("after unlock: %+v", r)
+	}
+	if _, tok, _ := e.ui.last(); tok == oldToken {
+		t.Fatal("token not rotated")
+	}
+}
+
+func TestLockedWaitIsCapped(t *testing.T) {
+	e := setup(t, "60s", "200ms")
+	e.locked.Store(true)
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.OK || r.Error != "timeout" {
+		t.Fatalf("locked forever: %+v", r)
+	}
+}
+
+func TestQuietWindowWhenRequesterNotFocused(t *testing.T) {
+	e := setup(t, "60s")
+	e.focused.Store(false)
+	got := make(chan Summary, 1)
+	e.ui.answer = func(id, token string) {
+		var s Summary
+		json.Unmarshal(e.srv.approver(e.cfg, proto.Request{Op: proto.OpShow, ID: id}).Summary, &s)
+		got <- s
+		e.decide(proto.Deny)(id, token)
+	}
+	e.get(t, "env", "sb://mihomo-api/password")
+	if _, _, quiet := e.ui.last(); !quiet {
+		t.Fatal("window took the keyboard while the requester was not focused")
+	}
+	if s := <-got; !s.Quiet {
+		t.Fatal("summary.quiet")
 	}
 }

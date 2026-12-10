@@ -93,14 +93,23 @@ type Defaults struct {
 	GrantTTL    Duration `toml:"grant_ttl"`
 	Timeout     Duration `toml:"timeout"`
 	AllowStdout bool     `toml:"allow_stdout"`
+	// Экран заблокирован — окна не видно: таймер стоит, запрос ждёт разблокировки, но не дольше этого.
+	LockedWait Duration `toml:"locked_wait"`
 }
 
 type Approver struct {
 	// Кому можно отвечать на запросы: в цепочке процесса-ответчика должен быть один из этих exe.
 	Exe []string `toml:"exe"`
-	// Как показать окно: команда + id запроса последним аргументом. Закрыть — CloseCommand.
+	// Как показать окно: команда + «<id>:<токен>» последним аргументом. Закрыть — CloseCommand.
 	OpenCommand  []string `toml:"open_command"`
 	CloseCommand []string `toml:"close_command"`
+	// Окно без захвата клавиатуры — когда окно запросчика не в фокусе (человек занят другим).
+	// Пусто — всегда OpenCommand.
+	OpenQuietCommand  []string `toml:"open_quiet_command"`
+	CloseQuietCommand []string `toml:"close_quiet_command"`
+	// Какое окно в фокусе: команда печатает JSON с полем "pid" (niri msg --json focused-window).
+	// Пусто — фокус не проверяем, окно всегда OpenCommand.
+	FocusCommand []string `toml:"focus_command"`
 }
 
 type BitwardenCfg struct {
@@ -170,6 +179,9 @@ func (c *Config) validate() error {
 	if p.Defaults.Timeout.Duration == 0 {
 		p.Defaults.Timeout.Duration = 60 * time.Second
 	}
+	if p.Defaults.LockedWait.Duration == 0 {
+		p.Defaults.LockedWait.Duration = 30 * time.Minute
+	}
 	if p.Backends.Bitwarden.URL == "" {
 		p.Backends.Bitwarden.URL = "http://127.0.0.1:8087"
 	}
@@ -228,13 +240,17 @@ type Who struct {
 
 var sshExe = []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth"}
 
+// IsSSHD — процесс sshd. У sshd-session exe не прочитать (процесс не dumpable) — тогда по comm из stat.
+func IsSSHD(p peer.Process) bool {
+	return slices.Contains(sshExe, p.ExePath()) || (p.Exe == "" && (p.Comm == "sshd" || p.Comm == "sshd-session"))
+}
+
 // Identify ищет requester по цепочке, начиная с ближайшего к клиенту предка (chain[0] — сам sb,
 // его не смотрим). Ближайший совпавший выигрывает: claude, запущенный по ssh, — это claude.
 func (c *Config) Identify(chain []peer.Process) Who {
 	w := Who{Name: "unknown", Kind: "unknown"}
 	for _, p := range chain {
-		// у sshd-session exe не прочитать (процесс не dumpable) — тогда узнаём по comm из stat
-		if slices.Contains(sshExe, p.ExePath()) || (p.Exe == "" && (p.Comm == "sshd" || p.Comm == "sshd-session")) {
+		if IsSSHD(p) {
 			w.ViaSSH = true
 		}
 		if base := filepath.Base(p.ExePath()); w.Terminal == "" && slices.Contains([]string{"ghostty", "kitty", "foot", "alacritty"}, base) {

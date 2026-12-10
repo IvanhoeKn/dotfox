@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,33 +33,43 @@ import (
 // ApproverUI показывает и прячет окно одобрения. Само решение приходит отдельным запросом
 // OpDecide от процесса-ответчика (плагин Noctalia → `sb approver decide`).
 type ApproverUI interface {
-	Show(id string) error
+	// Show открывает окно запроса id. token — ключ именно этого экземпляра окна: решение без
+	// него брокер не примет. quiet — окно без захвата клавиатуры (человек занят другим окном).
+	Show(id, token string, quiet bool) error
 	Close()
 }
 
 // CommandUI — окно через команды (по умолчанию `noctalia msg panel-open …`).
-type CommandUI struct{ Open, CloseCmd []string }
+type CommandUI struct{ Open, OpenQuiet, CloseCmd, CloseQuiet []string }
 
-func (u CommandUI) Show(id string) error {
-	if len(u.Open) == 0 {
-		return errors.New("approver.open_command не задан")
-	}
+func run(argv []string, extra ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, u.Open[0], append(u.Open[1:], id)...).CombinedOutput()
+	out, err := exec.CommandContext(ctx, argv[0], append(slices.Clone(argv[1:]), extra...)...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-func (u CommandUI) Close() {
-	if len(u.CloseCmd) == 0 {
-		return
+func (u CommandUI) Show(id, token string, quiet bool) error {
+	open := u.Open
+	if quiet && len(u.OpenQuiet) > 0 {
+		open = u.OpenQuiet
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	exec.CommandContext(ctx, u.CloseCmd[0], u.CloseCmd[1:]...).Run()
+	if len(open) == 0 {
+		return errors.New("approver.open_command не задан")
+	}
+	return run(open, id+":"+token)
+}
+
+// Close закрывает оба варианта окна: `panel-close <id панели>` трогает панель, только если она открыта.
+func (u CommandUI) Close() {
+	for _, c := range [][]string{u.CloseCmd, u.CloseQuiet} {
+		if len(c) > 0 {
+			run(c)
+		}
+	}
 }
 
 type Server struct {
@@ -73,19 +85,42 @@ type Server struct {
 	Now      func() time.Time
 	// ShowDelay — пауза перед показом следующего запроса (окно успевает закрыться).
 	ShowDelay time.Duration
+	// Tick — как часто сторож запроса смотрит на таймер и блокировку экрана (0 — 250 мс).
+	Tick time.Duration
+	// Locked — экран заблокирован (nil — LockedHint графической сессии в logind; его ставит
+	// экран блокировки Noctalia).
+	Locked func() bool
+	// Focused — окно запросчика в фокусе (nil — approver.focus_command).
+	Focused func(cfg *policy.Config, chain []peer.Process) bool
+	// LookupHost — короткое имя машины по IP для «по SSH с …» (nil — обратный DNS, 300 мс).
+	LookupHost func(ip string) string
 
 	mu      sync.Mutex
 	pending map[string]*pendingReq
+	byKey   map[string]*pendingReq // одинаковые запросы ждут одно окно
 	queue   []string
 	shown   string
 	grants  map[string]grant
 	lastCfg *policy.Config
+
+	lockMu  sync.Mutex
+	lockAt  time.Time
+	lockVal bool
 }
 
 type pendingReq struct {
-	sum      Summary
-	decision chan string
-	deadline time.Time
+	id    string
+	key   string
+	sum   Summary
+	chain []peer.Process // для проверки фокуса при показе
+	// token — ключ показанного сейчас окна; "" — окно не показано (или спрятано блокировкой)
+	token string
+	// deadline — по монотонным часам; пока экран заблокирован, сдвигается вперёд
+	deadline  time.Time
+	lockedFor time.Duration
+	waiters   int // сколько клиентов ждут этого решения
+	done      chan struct{}
+	result    string // решение; пишется один раз до close(done)
 }
 
 type grant struct {
@@ -98,19 +133,24 @@ type grant struct {
 
 // Summary — то, что видит окно. Без значений.
 type Summary struct {
-	ID        string        `json:"id"`
-	Who       policy.Who    `json:"who"`
-	Chain     []string      `json:"chain"`
-	Cwd       string        `json:"cwd"`
-	Items     []SummaryItem `json:"items"`
-	Delivery  string        `json:"delivery"`
-	Command   string        `json:"command"`
-	Reason    string        `json:"reason,omitempty"`
-	Rule      string        `json:"rule"`
-	GrantTTL  int           `json:"grant_ttl_s"` // 0 — кнопки «на N минут» нет
-	Timeout   int           `json:"timeout_s"`
-	ExpiresIn int           `json:"expires_in_s"`
-	Queue     int           `json:"queue"` // сколько ещё ждут после этого
+	ID          string        `json:"id"`
+	Who         policy.Who    `json:"who"`
+	App         string        `json:"app"`                // имя бинарника запросчика ("" — процесс уже завершился)
+	SSHFrom     string        `json:"ssh_from,omitempty"` // откуда SSH-сессия: имя машины или IP
+	Chain       []string      `json:"chain"`
+	Cwd         string        `json:"cwd"`
+	Items       []SummaryItem `json:"items"`
+	Delivery    string        `json:"delivery"`
+	Command     string        `json:"command"`
+	CommandName string        `json:"command_name"` // в какую команду уйдут значения (имя бинарника)
+	Reason      string        `json:"reason,omitempty"`
+	Rule        string        `json:"rule"`
+	GrantTTL    int           `json:"grant_ttl_s"` // 0 — кнопки «на N минут» нет
+	Timeout     int           `json:"timeout_s"`
+	ExpiresIn   int           `json:"expires_in_s"`
+	Queue       int           `json:"queue"`     // сколько ещё ждут после этого
+	Coalesced   int           `json:"coalesced"` // сколько одинаковых запросов ждут этого окна
+	Quiet       bool          `json:"quiet"`     // окно открыто без клавиатуры
 }
 
 type SummaryItem struct {
@@ -133,6 +173,7 @@ func (s *Server) init() {
 	defer s.mu.Unlock()
 	if s.pending == nil {
 		s.pending = map[string]*pendingReq{}
+		s.byKey = map[string]*pendingReq{}
 		s.grants = map[string]grant{}
 	}
 }
@@ -203,7 +244,8 @@ func (s *Server) ui(cfg *policy.Config) ApproverUI {
 	if s.UI != nil {
 		return s.UI
 	}
-	return CommandUI{Open: cfg.Policy.Approver.OpenCommand, CloseCmd: cfg.Policy.Approver.CloseCommand}
+	a := cfg.Policy.Approver
+	return CommandUI{Open: a.OpenCommand, OpenQuiet: a.OpenQuietCommand, CloseCmd: a.CloseCommand, CloseQuiet: a.CloseQuietCommand}
 }
 
 func reply(c net.Conn, r proto.Response) {
@@ -266,7 +308,7 @@ func (s *Server) handle(c *net.UnixConn) {
 			reply(c, fail("not_approver", "отвечать на запросы может только окно Noctalia"))
 			return
 		}
-		reply(c, s.approver(req))
+		reply(c, s.approver(cfg, req))
 	default:
 		reply(c, fail("bad_request", "неизвестная операция "+req.Op))
 	}
@@ -460,6 +502,8 @@ func (s *Server) get(ctx context.Context, cfg *policy.Config, p *peer.Peer, req 
 }
 
 // askUser ставит запрос в очередь окна и ждёт решения, таймаута или ухода клиента.
+// Такой же запрос (тот же запросчик, вкладка, записи, способ и команда), который уже ждёт окна,
+// не открывает второе окно: клиент ждёт то же решение.
 func (s *Server) askUser(ctx context.Context, cfg *policy.Config, id string, who policy.Who, p *peer.Peer,
 	req proto.Request, all, ask []wanted) (string, time.Duration) {
 	timeout := cfg.Policy.Defaults.Timeout.Duration
@@ -472,7 +516,19 @@ func (s *Server) askUser(ctx context.Context, cfg *policy.Config, id string, who
 	sum := Summary{
 		ID: id, Who: who, Cwd: s.shortHome(p.Chain[0].Cwd), Delivery: req.Delivery,
 		Command: strings.Join(req.Command, " "), Reason: req.Reason, GrantTTL: int(ttl.Seconds()),
-		Timeout: int(timeout.Seconds()),
+		Timeout: int(timeout.Seconds()), Coalesced: 1,
+	}
+	if len(req.Command) > 0 {
+		sum.CommandName = filepath.Base(req.Command[0])
+	}
+	if !who.Known && who.Process.PID > 0 {
+		sum.App = filepath.Base(who.Process.ExePath())
+		if who.Process.Exe == "" {
+			sum.App = who.Process.Comm
+		}
+	}
+	if who.ViaSSH {
+		sum.SSHFrom = s.sshFrom(p.Chain)
 	}
 	sum.Who.Process.Exe = s.shortHome(sum.Who.Process.ExePath())
 	sum.Who.Process.Cwd = s.shortHome(sum.Who.Process.Cwd)
@@ -481,7 +537,9 @@ func (s *Server) askUser(ctx context.Context, cfg *policy.Config, id string, who
 	}
 	byItem := map[string]int{}
 	rules := []string{}
+	refs := []string{}
 	for _, w := range all {
+		refs = append(refs, w.r.String())
 		if !slices.Contains(rules, w.dec.Rule) {
 			rules = append(rules, w.dec.Rule)
 		}
@@ -502,44 +560,136 @@ func (s *Server) askUser(ctx context.Context, cfg *policy.Config, id string, who
 		sum.Items[i].Fields = append(sum.Items[i].Fields, w.r.Field)
 	}
 	sum.Rule = strings.Join(rules, "; ")
+	slices.Sort(refs)
+	h := sha256.Sum256([]byte(strings.Join([]string{who.Name, who.Process.ExePath(), p.Anchor.Key(), req.Delivery,
+		strings.Join(req.Command, "\x01"), strings.Join(refs, "\x01")}, "\x00")))
+	key := hex.EncodeToString(h[:])
 
-	pr := &pendingReq{sum: sum, decision: make(chan string, 1), deadline: s.now().Add(timeout)}
 	s.mu.Lock()
+	if pr := s.byKey[key]; pr != nil && pr.result == "" {
+		pr.waiters++
+		pr.sum.Coalesced = pr.waiters
+		s.mu.Unlock()
+		log.Printf("%s: такой же запрос уже ждёт окна (%s) — ждём то же решение", id, pr.id)
+		return s.wait(ctx, cfg, pr), ttl
+	}
+	pr := &pendingReq{id: id, key: key, sum: sum, chain: p.Chain, deadline: time.Now().Add(timeout),
+		waiters: 1, done: make(chan struct{})}
 	s.pending[id] = pr
+	s.byKey[key] = pr
 	s.queue = append(s.queue, id)
 	s.mu.Unlock()
+	go s.watch(cfg, pr)
 	s.showNext(cfg, 0)
+	return s.wait(ctx, cfg, pr), ttl
+}
 
-	var dec string
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+// wait — решение по запросу; клиент ушёл — снимаем его, последний ушедший снимает запрос.
+func (s *Server) wait(ctx context.Context, cfg *policy.Config, pr *pendingReq) string {
 	select {
-	case dec = <-pr.decision:
-	case <-timer.C:
-		dec = "timeout"
+	case <-pr.done:
+		return pr.result
 	case <-ctx.Done():
-		dec = "cancelled"
 	}
 	s.mu.Lock()
-	delete(s.pending, id)
-	s.queue = slices.DeleteFunc(s.queue, func(x string) bool { return x == id })
-	wasShown := s.shown == id
+	pr.waiters--
+	last := pr.waiters == 0
+	if !last {
+		pr.sum.Coalesced = pr.waiters
+	}
+	s.mu.Unlock()
+	if last {
+		s.resolve(cfg, pr, "cancelled")
+	}
+	return "cancelled"
+}
+
+// watch — сторож запроса: таймаут и блокировка экрана. Пока экран заблокирован, окна не видно —
+// таймер стоит, окно прячем (старый ключ окна больше не действует), после разблокировки
+// показываем заново. Ждём разблокировки не дольше defaults.locked_wait.
+func (s *Server) watch(cfg *policy.Config, pr *pendingReq) {
+	tick := s.Tick
+	if tick <= 0 {
+		tick = 250 * time.Millisecond
+	}
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	last := time.Now()
+	wasLocked := false
+	for {
+		select {
+		case <-pr.done:
+			return
+		case <-t.C:
+		}
+		now := time.Now()
+		dt := now.Sub(last)
+		last = now
+		locked := s.locked()
+		hide, expired := false, false
+		s.mu.Lock()
+		if locked {
+			pr.deadline = pr.deadline.Add(dt)
+			pr.lockedFor += dt
+			expired = pr.lockedFor > cfg.Policy.Defaults.LockedWait.Duration
+			if s.shown == pr.id {
+				s.shown, pr.token, hide = "", "", true
+			}
+		} else {
+			expired = !now.Before(pr.deadline)
+		}
+		s.mu.Unlock()
+		if hide {
+			log.Printf("%s: экран заблокирован — окно спрятано, ждём разблокировки", pr.id)
+			s.ui(cfg).Close()
+		}
+		if expired {
+			s.resolve(cfg, pr, "timeout")
+			return
+		}
+		if wasLocked && !locked {
+			s.showNext(cfg, 0)
+		}
+		wasLocked = locked
+	}
+}
+
+// resolve записывает решение (один раз), убирает запрос из очереди и будит всех, кто ждёт.
+func (s *Server) resolve(cfg *policy.Config, pr *pendingReq, result string) bool {
+	s.mu.Lock()
+	if pr.result != "" {
+		s.mu.Unlock()
+		return false
+	}
+	pr.result = result
+	delete(s.pending, pr.id)
+	if s.byKey[pr.key] == pr {
+		delete(s.byKey, pr.key)
+	}
+	s.queue = slices.DeleteFunc(s.queue, func(x string) bool { return x == pr.id })
+	wasShown := s.shown == pr.id
 	if wasShown {
 		s.shown = ""
 	}
+	pr.token = ""
 	s.mu.Unlock()
-	if wasShown && (dec == "timeout" || dec == "cancelled") {
+	// окно закрывается само, когда решение из него; иначе (таймаут, клиент ушёл) — закрываем мы
+	if wasShown && (result == "timeout" || result == "cancelled") {
 		s.ui(cfg).Close()
 	}
+	close(pr.done)
 	s.showNext(cfg, s.ShowDelay)
-	return dec, ttl
+	return true
 }
 
-// showNext открывает окно для первого в очереди, если сейчас ничего не показано.
+// showNext открывает окно для первого в очереди, если сейчас ничего не показано и экран не заблокирован.
 func (s *Server) showNext(cfg *policy.Config, delay time.Duration) {
 	go func() {
 		if delay > 0 {
 			time.Sleep(delay)
+		}
+		if s.locked() {
+			return // покажет сторож запроса после разблокировки
 		}
 		s.mu.Lock()
 		if s.shown != "" || len(s.queue) == 0 {
@@ -547,23 +697,121 @@ func (s *Server) showNext(cfg *policy.Config, delay time.Duration) {
 			return
 		}
 		id := s.queue[0]
-		s.shown = id
 		pr := s.pending[id]
+		s.shown = id
+		pr.token = newToken()
+		token := pr.token
 		s.mu.Unlock()
-		if err := s.ui(cfg).Show(id); err != nil {
+		quiet := !s.focused(cfg, pr.chain)
+		s.mu.Lock()
+		pr.sum.Quiet = quiet
+		s.mu.Unlock()
+		if err := s.ui(cfg).Show(id, token, quiet); err != nil {
 			log.Printf("%s: окно не открылось: %v", id, err)
-			select {
-			case pr.decision <- "no_approver":
-			default:
-			}
+			s.resolve(cfg, pr, "no_approver")
 		}
 	}()
 }
 
-func (s *Server) approver(req proto.Request) proto.Response {
+func newToken() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// locked — экран заблокирован. Ответ logind кэшируем на секунду: сторожей может быть несколько.
+func (s *Server) locked() bool {
+	if s.Locked != nil {
+		return s.Locked()
+	}
+	s.lockMu.Lock()
+	defer s.lockMu.Unlock()
+	if time.Since(s.lockAt) < time.Second {
+		return s.lockVal
+	}
+	s.lockVal, s.lockAt = sessionLocked(), time.Now()
+	return s.lockVal
+}
+
+// sessionLocked — LockedHint графической сессии пользователя (служба сессии сама в ней не состоит,
+// поэтому берём Display пользователя). Нет logind или сессии — «не заблокирован».
+func sessionLocked() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Display", "--value").Output()
+	sid := strings.TrimSpace(string(out))
+	if err != nil || sid == "" {
+		return false
+	}
+	out, err = exec.CommandContext(ctx, "loginctl", "show-session", sid, "-p", "LockedHint", "--value").Output()
+	return err == nil && strings.TrimSpace(string(out)) == "yes"
+}
+
+// focused — окно запросчика (процесс из его цепочки, обычно терминал) сейчас в фокусе.
+// Не в фокусе — окно одобрения открывается без захвата клавиатуры: человек печатает в другом
+// окне, и его Enter не должен ни уйти в наше окно, ни потеряться (HIG: не менять фокус без
+// действия человека). Фокус не узнать — считаем, что не в фокусе.
+func (s *Server) focused(cfg *policy.Config, chain []peer.Process) bool {
+	if s.Focused != nil {
+		return s.Focused(cfg, chain)
+	}
+	a := cfg.Policy.Approver
+	if len(a.FocusCommand) == 0 || len(a.OpenQuietCommand) == 0 {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, a.FocusCommand[0], a.FocusCommand[1:]...).Output()
+	if err != nil {
+		log.Printf("focus_command: %v", err)
+		return false
+	}
+	var w struct {
+		PID int `json:"pid"`
+	}
+	if json.Unmarshal(out, &w) != nil || w.PID <= 0 {
+		return false
+	}
+	for _, q := range chain[min(1, len(chain)):] {
+		if q.PID == w.PID {
+			return true
+		}
+	}
+	return false
+}
+
+// sshFrom — откуда SSH-сессия: SSH_CONNECTION у процесса сразу под sshd (его ставит сам sshd),
+// IP → короткое имя машины, если есть обратная запись.
+func (s *Server) sshFrom(chain []peer.Process) string {
+	for i := 1; i < len(chain); i++ {
+		if !policy.IsSSHD(chain[i]) {
+			continue
+		}
+		f := strings.Fields(peer.Getenv(s.ProcRoot, chain[i-1].PID, "SSH_CONNECTION"))
+		if len(f) == 0 {
+			return ""
+		}
+		if s.LookupHost != nil {
+			if n := s.LookupHost(f[0]); n != "" {
+				return n
+			}
+			return f[0]
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		if names, err := net.DefaultResolver.LookupAddr(ctx, f[0]); err == nil && len(names) > 0 {
+			if n, _, _ := strings.Cut(strings.TrimSuffix(names[0], "."), "."); n != "" {
+				return n
+			}
+		}
+		return f[0]
+	}
+	return ""
+}
+
+func (s *Server) approver(cfg *policy.Config, req proto.Request) proto.Response {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
+	now := time.Now()
 	sumOf := func(id string) Summary {
 		pr := s.pending[id]
 		sum := pr.sum
@@ -577,6 +825,7 @@ func (s *Server) approver(req proto.Request) proto.Response {
 		for _, id := range s.queue {
 			list = append(list, sumOf(id))
 		}
+		s.mu.Unlock()
 		b, _ := json.Marshal(list)
 		return proto.Response{OK: true, Pending: b}
 	case proto.OpShow:
@@ -585,31 +834,42 @@ func (s *Server) approver(req proto.Request) proto.Response {
 			id = s.queue[0]
 		}
 		if s.pending[id] == nil {
+			s.mu.Unlock()
 			return fail("not_pending", "нет такого запроса (уже решён или истёк)")
 		}
-		b, _ := json.Marshal(sumOf(id))
+		sum := sumOf(id)
+		s.mu.Unlock()
+		b, _ := json.Marshal(sum)
 		return proto.Response{OK: true, Summary: b}
 	case proto.OpDecide:
 		pr := s.pending[req.ID]
 		if pr == nil {
+			s.mu.Unlock()
 			return fail("not_pending", "нет такого запроса (уже решён или истёк)")
 		}
+		// решение принимаем только от окна, которое брокер открыл для этого запроса
+		if pr.token == "" || subtle.ConstantTimeCompare([]byte(req.Token), []byte(pr.token)) != 1 {
+			s.mu.Unlock()
+			log.Printf("%s: решение %q не от окна этого запроса — не принято", req.ID, req.Decision)
+			return fail("bad_token", "решение не от окна этого запроса")
+		}
+		ttl := pr.sum.GrantTTL
+		s.mu.Unlock()
 		switch req.Decision {
 		case proto.AllowOnce, proto.Deny:
 		case proto.AllowTTL:
-			if pr.sum.GrantTTL <= 0 {
+			if ttl <= 0 {
 				return fail("bad_request", "для этого запроса нет варианта «на время»")
 			}
 		default:
 			return fail("bad_request", "решение: allow_once, allow_ttl или deny")
 		}
-		select {
-		case pr.decision <- req.Decision:
-		default:
+		if !s.resolve(cfg, pr, req.Decision) {
 			return fail("not_pending", "решение уже принято")
 		}
 		return proto.Response{OK: true}
 	}
+	s.mu.Unlock()
 	return fail("bad_request", "?")
 }
 
