@@ -1,9 +1,22 @@
-# Русские даты и время («четверг, 10 декабря») при английском интерфейсе системы.
-# Локаль ru_RU.UTF-8 генерируем здесь; включается она только для LC_TIME — в окружении сессии niri
-# (config/conf.d/niri/config.kdl, блок environment), язык программ остаётся английским.
+# Язык системы — одна переменная. От неё всё: Noctalia (бар, блокировка, уведомления — shell.lang пуст,
+# Noctalia берёт язык из LANG), даты и время, программы, экран входа (greetd читает /etc/default/locale
+# через pam_env). Никаких LC_* поверх: раньше niri ставил LC_TIME=ru_RU — убрано.
+# Переключить на русский: system_locale = "ru_RU.UTF-8" → `make update` → выйти из сеанса и войти.
+[vars]
+system_locale = "en_US.UTF-8"
+
+# Генерируем обе локали, чтобы переключение не требовало ничего, кроме переменной.
 [bootstrap.packages]
 "apt:locales" = "latest"
 
 [bootstrap.hooks.post-packages]
-description = "locale: сгенерировать ru_RU.UTF-8"
-run = "locale -a | grep -qx 'ru_RU.utf8' || { sudo sed -i 's/^# *ru_RU.UTF-8 UTF-8/ru_RU.UTF-8 UTF-8/' /etc/locale.gen && sudo locale-gen; }"
+description = "locale: сгенерировать en_US.UTF-8 и ru_RU.UTF-8"
+run = "need=; for l in en_US ru_RU; do locale -a | grep -qx \"$l.utf8\" || { sudo sed -i \"s/^# *$l.UTF-8 UTF-8/$l.UTF-8 UTF-8/\" /etc/locale.gen; need=1; }; done; [ -z \"$need\" ] || sudo locale-gen"
+
+# Только LANG: без LANGUAGE и LC_* — иначе они перебьют язык при переключении.
+[bootstrap.files."/etc/default/locale"]
+source = "default-locale"
+template = true       # {{ vars.system_locale }}
+owner = "root"
+group = "root"
+mode = "0644"

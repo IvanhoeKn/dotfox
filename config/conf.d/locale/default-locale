@@ -1,0 +1,2 @@
+# dotfiles: config/conf.d/locale — язык системы задаёт vars.system_locale, руками не править.
+LANG={{ vars.system_locale }}
