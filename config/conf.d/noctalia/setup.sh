@@ -14,7 +14,7 @@
 set -eu
 
 BASE_VERSION=5.7.0-1+deb13u1
-PKG_VERSION=5.7.0-1+deb13u1+dotfox1   # > официального 5.7.0-1+deb13u1, < следующего 5.7.1-1…
+PKG_VERSION=5.7.0-1+deb13u1+dotfox2   # > официального 5.7.0-1+deb13u1, < следующего 5.7.1-1…
 POOL=https://pkg.noctalia.dev/deb/trixie
 ORIG=noctalia_5.7.0.orig.tar.gz
 DEBTAR=noctalia_5.7.0-1+deb13u1.debian.tar.xz
@@ -39,7 +39,8 @@ if [ -n "$have" ] && dpkg --compare-versions "$have" ge "$PKG_VERSION"; then
 	esac
 	exit 0
 fi
-if [ -n "$have" ] && [ "$have" != "$BASE_VERSION" ]; then
+# своя прошлая сборка той же базы (…+dotfox1 при PKG_VERSION …+dotfox2) — пересобираем поверх
+if [ -n "$have" ] && [ "$have" != "$BASE_VERSION" ] && [ "${have%+dotfox*}" != "$BASE_VERSION" ]; then
 	echo "noctalia: стоит $have, патчи сделаны под $BASE_VERSION — не собираю, обнови setup.sh" >&2
 	exit 0
 fi

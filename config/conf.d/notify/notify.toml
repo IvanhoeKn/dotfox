@@ -23,6 +23,11 @@ group_by_app = true
 show_progress_bar = true    # полоска оставшегося времени по верхнему краю всплывашки (нравится Сёме)
 position = "top_right"
 width = 360
+# Вид «как macOS» (макет ~/yt-notes/gallery/notify2/) — опции нашего патча Noctalia
+# (noctalia/patches/notifications-compact.patch, сборка +dotfox2); старая Noctalia их только предупредит.
+history_date_filters = false   # без вкладок «Все / Сегодня / Вчера / Ранее»
+history_header = "minimal"     # заголовок + тихое «Очистить всё»; строка «Не беспокоить» — только когда включено
+card_style = "compact"         # одна карточка для истории и всплывашки, × при наведении, группы стопкой
 # Первый совпавший фильтр выигрывает: свои категории — первыми, чужие программы по имени — потом,
 # «всё остальное» — последним.
 filter_order = [
