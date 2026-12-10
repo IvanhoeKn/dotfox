@@ -386,9 +386,11 @@ binds {
     // окна занимают его место; «Не беспокоить» — уведомления копятся молча.
     Mod+B hotkey-overlay-title="Hide/Show Bar: Noctalia" { spawn-sh "noctalia msg bar-toggle"; }
     Mod+N hotkey-overlay-title="Do Not Disturb: Noctalia" { spawn-sh "noctalia msg notification-dnd-toggle"; }
-    // 1Password Quick Access. Не Ctrl+Shift+Space (его штатное): занято в IntelliJ; не Mod+Shift+Space —
-    // рядом с Super+Space (раскладка, xkb grp:win_space_toggle). Backslash — как Ctrl+\ у 1Password в браузере.
-    Mod+Backslash hotkey-overlay-title="1Password: Quick Access" { spawn "1password" "--quick-access"; }
+    // Пароли: Super+\ — Bitwarden в лаунчере Noctalia (плагин noctalia/bitwarden, /bw). Не Ctrl+Shift+Space:
+    // занято в IntelliJ; не Super+Shift+Space — рядом с Super+Space (раскладка).
+    // Super+Shift+\ — 1Password Quick Access (на время сравнения менеджеров, п. 61 backlog).
+    Mod+Backslash hotkey-overlay-title="Bitwarden" { spawn "noctalia" "msg" "panel-toggle" "launcher" "/bw "; }
+    Mod+Shift+Backslash hotkey-overlay-title="1Password: Quick Access" { spawn "1password" "--quick-access"; }
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
     // Note: the entire command goes as a single argument. It's passed verbatim to `sh -c`.

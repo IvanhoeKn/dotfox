@@ -76,3 +76,10 @@ run = 'sh "$HOME/.config/mise/conf.d/bitwarden/setup.sh"'
 #     через `bw serve` на 127.0.0.1:8087) + wtype для автонабора. Бинд Mod+Backslash сейчас занят
 #     1Password Quick Access (niri/config.kdl). Плюсы/минусы — в исследовании.
 #   • MCP-сервер Bitwarden (@bitwarden/mcp-server) — не ставим: даёт агенту чтение и запись всего сейфа.
+
+# MCP-сервер Bitwarden (официальный, npm) — установлен, но НИКУДА НЕ ПОДКЛЮЧЁН: даёт агенту читать, менять
+# и удалять весь сейф и создавать Send-ссылки. Подключать отдельной задачей (backlog п. 64): какой агент,
+# какие инструменты разрешить, как он получает BW_SESSION, только чтение TOTP.
+[tools]
+node = "lts"
+"npm:@bitwarden/mcp-server" = "2026.7.0"
