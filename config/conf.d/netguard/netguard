@@ -10,6 +10,9 @@
                    (если таблица inet netguard загружена); исключения TUN — mihomo перечитывает провайдер через API
   netguard watch   sync сейчас и на каждое изменение адресов/маршрутов (служба netguard-watch)
   netguard check   есть ли конфликты (код 1 и список, если да)
+  netguard status [--json]   состояние щита (задача 3): normal | off | attention, причина кодом, туннели —
+                   из /run/netguard/status.json (его раз в 10 с пишет watch); любой пользователь, печатает всегда
+  netguard notify  пользовательская служба netguard-notify: щит покраснел → одно уведомление vpn.attention
 
 Элементы реестра и старшинство (при пересечении выключается младший, Docker не выключается, а переезжает):
   1  uplink:<iface>    сеть, через которую сейчас интернет (интерфейс с маршрутом по умолчанию)
@@ -24,6 +27,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -47,6 +51,12 @@ RANK = {"uplink": 1, "netbird": 2, "netbird-home": 3, "vpn-exit": 4, "dns": 5}
 # Пары видов, пересечение которых не конфликт: две карты в одной сети; выход VPN за локальной сетью.
 COMPATIBLE = {frozenset({"uplink"}), frozenset({"vpn-exit"}), frozenset({"uplink", "vpn-exit"}),
               frozenset({"dns", "vpn-exit"})}
+
+STATUS_JSON = f"{STATE_DIR}/status.json"
+STATUS_EVERY = 10        # с — состояние щита
+DNS_EVERY = 30           # с — проверка DNS (запрос через mihomo, случайное имя — мимо кэша)
+STALE = 60               # с — status.json старше: watch не работает → unknown
+NETBIRD_AGENT = "/usr/local/bin/netbird-agent"
 
 VPN_PROVIDER = "/etc/mihomo/secret/vpn.yaml"     # выходы VPN (mihomo-render, из Битвардена)
 DNS_JSON = "/etc/mihomo/secret/dns.json"         # DNS машины (vpn-dns)
@@ -231,6 +241,130 @@ def render_state(elements, conflicts, sets):
     return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
 
 
+# ── состояние щита (задача 3) и уведомление «щит покраснел» (задача 4), дизайн §4.8 ──────────────────────
+
+# Причины в порядке важности: первая — та, что на щите; остальные — в списке reasons.
+REASON_ORDER = ["mihomo_down", "killswitch_off", "portal", "no_exits_configured", "exit_not_loaded", "no_exit",
+                "dns_unreachable", "conflict", "netbird_login"]
+ACTION = {"portal": "portal_login", "netbird_login": "netbird_login", "no_exits_configured": "open_settings",
+          "exit_not_loaded": "open_settings", "conflict": "open_settings", "dns_unreachable": "open_settings",
+          "no_exit": "open_settings"}
+
+TEXT = {
+    "ru": {
+        "mihomo_down.title": "VPN остановлен",
+        "mihomo_down.body": "Интернет заблокирован, чтобы ничего не ушло мимо VPN. Служба mihomo не работает.",
+        "killswitch_off.title": "Защита от утечек выключена",
+        "killswitch_off.body": "Трафик может пойти мимо VPN.",
+        "portal.title": "Сеть Wi-Fi просит вход",
+        "portal.body": "Пока не войдёшь в сеть, VPN не подключится.",
+        "no_exits_configured.title": "Нет выходов VPN",
+        "no_exits_configured.body": "Добавь конфиг в папку VPN в Битвардене и запусти make secrets.",
+        "exit_not_loaded.title": "Выход VPN не загрузился",
+        "exit_not_loaded.body": "mihomo не принял конфиг из Битвардена. Подробности — в журнале mihomo.",
+        "no_exit.title": "Нет связи с сервером VPN",
+        "no_exit.body": "Зарубежные сайты не открываются, остальные работают напрямую.",
+        "dns_unreachable.title": "DNS не отвечает",
+        "dns_unreachable.body": "Зарубежные сайты не открываются: их адреса не находятся.",
+        "conflict.title": "Сети пересеклись",
+        "conflict.body": "{b} выключен: его сеть {cidr} совпала с {a}.",
+    },
+    "en": {
+        "mihomo_down.title": "VPN stopped",
+        "mihomo_down.body": "Internet is blocked so nothing leaks past the VPN. The mihomo service is not running.",
+        "killswitch_off.title": "Leak protection is off",
+        "killswitch_off.body": "Traffic may bypass the VPN.",
+        "portal.title": "Wi-Fi network asks to sign in",
+        "portal.body": "The VPN connects after you sign in to the network.",
+        "no_exits_configured.title": "No VPN exits",
+        "no_exits_configured.body": "Add a config to the VPN folder in Bitwarden and run make secrets.",
+        "exit_not_loaded.title": "VPN exit failed to load",
+        "exit_not_loaded.body": "mihomo rejected the config from Bitwarden. Details are in the mihomo log.",
+        "no_exit.title": "VPN server unreachable",
+        "no_exit.body": "Foreign sites don't open; the rest go direct.",
+        "dns_unreachable.title": "DNS not responding",
+        "dns_unreachable.body": "Foreign sites don't open: their addresses can't be resolved.",
+        "conflict.title": "Networks overlap",
+        "conflict.body": "{b} is off: its network {cidr} overlaps {a}.",
+    },
+}
+
+
+def compute_status(i):
+    """Входные факты → JSON щита. i: mihomo (None — не отвечает; default, vpn_now, exits[name, alive, delay]),
+    exits_configured, killswitch, dns{ok: True|False|None, server}, conflicts, netbird[из netbird-agent], portal."""
+    m = i.get("mihomo")
+    reasons = []
+    if m is None:
+        reasons.append({"code": "mihomo_down", "args": {}})
+    if not i.get("killswitch"):
+        reasons.append({"code": "killswitch_off", "args": {}})
+    if i.get("portal"):
+        reasons.append({"code": "portal", "args": {}})
+    if m is not None:
+        if not m["exits"]:
+            code = "exit_not_loaded" if i.get("exits_configured") else "no_exits_configured"
+            reasons.append({"code": code, "args": {}})
+        elif m["default"] != "DIRECT" and not any(e["alive"] for e in m["exits"]):
+            reasons.append({"code": "no_exit", "args": {}})
+    dns = i.get("dns") or {}
+    if dns.get("ok") is False:
+        reasons.append({"code": "dns_unreachable", "args": {"server": dns.get("server", "")}})
+    for c in i.get("conflicts") or []:
+        if c.get("disabled"):
+            reasons.append({"code": "conflict", "args": {"a": c["a"], "b": c["b"], "cidr": c["cidr"]}})
+            break
+    for t in i.get("netbird") or []:
+        if t.get("daemon") in ("SessionExpired", "LoginFailed"):
+            reasons.append({"code": "netbird_login", "args": {"id": t["id"]}})
+            break
+    reasons.sort(key=lambda r: REASON_ORDER.index(r["code"]))
+
+    tunnels = []
+    for e in (m or {}).get("exits", []):
+        tunnels.append({"id": f"vpn:{e['name']}", "kind": "vpn-exit", "state": "up" if e["alive"] else "down",
+                        "latency_ms": e["delay"] or None, "selected": e["name"] == m.get("vpn_now")})
+    for t in i.get("netbird") or []:
+        tunnels.append({"id": t["id"], "kind": "netbird", "state": t["state"],
+                        "session_expires_at": t.get("session_expires_at"), "reason": None})
+
+    if reasons:
+        state = "attention"
+    elif m is not None and m["default"] == "DIRECT":
+        state = "off"
+    else:
+        state = "normal"
+    top = reasons[0] if reasons else None
+    return {"state": state, "reason": top, "reasons": reasons, "action": ACTION.get(top["code"]) if top else None,
+            "killswitch": "hard" if i.get("killswitch") else "off", "dns": {"ok": dns.get("ok")},
+            "portal": bool(i.get("portal")), "tunnels": tunnels, "conflicts": list(i.get("conflicts") or [])}
+
+
+def unknown_status(why):
+    return {"state": "unknown", "reason": {"code": "status_unavailable", "args": {"why": why}}, "reasons": [],
+            "action": None, "killswitch": "unknown", "dns": {"ok": None}, "portal": False, "tunnels": [],
+            "conflicts": []}
+
+
+def should_notify(prev, cur):
+    """Одно уведомление на вход в attention. Причина «нужен вход в NetBird» — уведомление netbird-agent (с кнопкой)."""
+    if cur["state"] != "attention" or (prev and prev["state"] == "attention"):
+        return False
+    return any(r["code"] != "netbird_login" for r in cur["reasons"])
+
+
+def reason_text(reason, lg):
+    tx = TEXT[lg]
+    return tx[f"{reason['code']}.title"], tx[f"{reason['code']}.body"].format(**reason.get("args", {}))
+
+
+def _lang(env):
+    for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        if env.get(key):
+            return "ru" if env[key].lower().startswith("ru") else "en"
+    return "en"
+
+
 # ── побочные эффекты (не покрыты unit-тестами; проверка — на машине) ─────────────────────────────────────
 
 def _ip_json(*args):
@@ -313,6 +447,121 @@ def apply_nft(sets):
         print(f"netguard: nft: {r.stderr.strip()}", file=sys.stderr)
 
 
+def _api_get(api, path, timeout=3):
+    req = urllib.request.Request(f"http://{api[0]}{path}", headers={"Authorization": f"Bearer {api[1]}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def mihomo_facts(api):
+    """None — mihomo не отвечает. Выходы — провайдер vpn (из Битвардена), «живой» — по его проверке задержки."""
+    if api is None:
+        return None
+    try:
+        default = _api_get(api, "/proxies/Default").get("now", "")
+        vpn = _api_get(api, "/proxies/VPN")
+        prov = _api_get(api, "/providers/proxies/vpn")
+    except (OSError, ValueError):
+        return None
+    exits = []
+    for p in prov.get("proxies") or []:
+        hist = p.get("history") or [{}]
+        exits.append({"name": p["name"], "alive": bool(p.get("alive")), "delay": hist[-1].get("delay", 0)})
+    return {"default": default, "vpn_now": vpn.get("now", ""), "exits": exits}
+
+
+def dns_probe(api):
+    """Запрос через DNS mihomo на случайное имя (мимо кэша). Ответ, даже «нет такого имени», — DNS жив."""
+    if api is None:
+        return None
+    try:
+        r = _api_get(api, f"/dns/query?name=ng{os.urandom(4).hex()}.example.com&type=A", timeout=6)
+        return r.get("Status") in (0, 3)
+    except (OSError, ValueError):
+        return False
+
+
+def netbird_facts():
+    try:
+        r = subprocess.run([NETBIRD_AGENT, "status", "--json"], capture_output=True, text=True, timeout=20)
+        return json.loads(r.stdout or "[]")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+
+
+class StatusWriter:
+    def __init__(self):
+        self.dns_ok, self.dns_at = None, 0.0
+
+    def write(self, conflicts):
+        api = _mihomo_api()
+        m = mihomo_facts(api)
+        if m is None:
+            self.dns_ok = None
+        elif time.monotonic() - self.dns_at >= DNS_EVERY:
+            self.dns_ok, self.dns_at = dns_probe(api), time.monotonic()
+        prov = _json_file(VPN_PROVIDER) or {}
+        dns = _json_file(DNS_JSON) or {}
+        st = compute_status({
+            "mihomo": m, "exits_configured": len(prov.get("proxies") or []),
+            "killswitch": subprocess.run(["nft", "list", "table", "inet", "netguard"],
+                                         capture_output=True).returncode == 0,
+            "dns": {"ok": self.dns_ok, "server": dns.get("address", "")},
+            "conflicts": conflicts, "netbird": netbird_facts(), "portal": False,
+        })
+        st["updated"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        _write(STATUS_JSON, json.dumps(st, ensure_ascii=False) + "\n")
+        return st
+
+
+def read_status():
+    try:
+        st = _json_file(STATUS_JSON)
+        if not st:
+            return unknown_status("no_status")
+        age = time.time() - os.stat(STATUS_JSON).st_mtime
+        return st if age <= STALE else unknown_status("stale")
+    except OSError:
+        return unknown_status("no_status")
+
+
+def cmd_status():
+    st = read_status()
+    if "--json" in sys.argv:
+        print(json.dumps(st, ensure_ascii=False))
+        return 0
+    r = st.get("reason")
+    print(f"{st['state']}" + (f" — {r['code']}" if r else ""))
+    for t in st.get("tunnels", []):
+        print(f"  {t['id']:20} {t['state']}")
+    return 0
+
+
+def _send(title, body):
+    if shutil.which("dotfox-notify"):
+        cmd = ["dotfox-notify", "vpn.attention", title, body, "--app", "VPN", "--icon", "network-vpn",
+               "--replace", "netguard"]
+    else:
+        cmd = ["notify-send", "-a", "VPN", "-c", "x-dotfox.vpn.attention", "-i", "network-vpn", title, body]
+    try:
+        subprocess.run(cmd, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"netguard: уведомление не ушло ({e})", file=sys.stderr)
+
+
+def cmd_notify():
+    lg = _lang(os.environ)
+    prev = None
+    while True:
+        cur = read_status()
+        if cur["state"] != "unknown":
+            if should_notify(prev, cur):
+                r = next(x for x in cur["reasons"] if x["code"] != "netbird_login")
+                _send(*reason_text(r, lg))
+            prev = cur
+        time.sleep(3)
+
+
 def cmd_sync():
     if os.geteuid() != 0:
         print("netguard sync: нужен root", file=sys.stderr)
@@ -330,6 +579,7 @@ def cmd_sync():
         pass
     _write(STATE_JSON, render_state(els, cs, sets))
     new = [c._asdict() for c in cs]
+    _LAST_CONFLICTS[:] = new
     if new != old:
         for c in cs:
             what = "Docker переедет" if c.move else f"выключено: {c.disabled}"
@@ -347,10 +597,15 @@ def cmd_check():
     return 1 if cs else 0
 
 
+_LAST_CONFLICTS = []
+
+
 def cmd_watch():
     rc = cmd_sync()
     if rc:
         return rc
+    sw = StatusWriter()
+    next_status = 0.0
     mon = subprocess.Popen(["ip", "monitor", "address", "route"], stdout=subprocess.PIPE, text=True)
     os.set_blocking(mon.stdout.fileno(), False)
     pending = 0.0
@@ -362,13 +617,21 @@ def cmd_watch():
         if pending and time.monotonic() >= pending:
             pending = 0.0
             cmd_sync()
+            next_status = 0.0
+        if time.monotonic() >= next_status:
+            next_status = time.monotonic() + STATUS_EVERY
+            try:
+                sw.write(list(_LAST_CONFLICTS))
+            except Exception as e:      # состояние щита не должно ронять реестр
+                print(f"netguard: состояние щита не записано: {e}", file=sys.stderr)
         time.sleep(0.3)
     return 1
 
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    fn = {"sync": cmd_sync, "watch": cmd_watch, "check": cmd_check}.get(cmd)
+    fn = {"sync": cmd_sync, "watch": cmd_watch, "check": cmd_check, "status": cmd_status,
+          "notify": cmd_notify}.get(cmd)
     if fn is None:
         print(__doc__)
         return 2

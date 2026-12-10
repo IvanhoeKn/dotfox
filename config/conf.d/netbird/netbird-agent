@@ -99,7 +99,7 @@ def summarize(st, now):
     """Ответ `netbird status --json` → {state, ip, session_expires_at, expiring}. expiring — срок, о котором демон
     предупредил (событие session_warning), если он ещё впереди и совпадает с текущим сроком сессии."""
     if not st:
-        return {"state": "unknown", "ip": "", "session_expires_at": None, "expiring": None}
+        return {"state": "unknown", "daemon": "", "ip": "", "session_expires_at": None, "expiring": None}
     expires = st.get("sessionExpiresAt")
     expiring = None
     for ev in reversed(st.get("events") or []):
@@ -111,7 +111,8 @@ def summarize(st, now):
         if t and t > now and (cur is None or cur == t):
             expiring = at
         break
-    return {"state": STATE.get(st.get("daemonStatus"), "unknown"), "ip": st.get("netbirdIp", ""),
+    return {"state": STATE.get(st.get("daemonStatus"), "unknown"), "daemon": st.get("daemonStatus", ""),
+            "ip": st.get("netbirdIp", ""),
             "session_expires_at": expires, "expiring": expiring}
 
 

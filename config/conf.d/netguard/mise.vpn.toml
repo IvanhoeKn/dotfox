@@ -72,3 +72,14 @@ mode = "0755"
 state = "running"
 enabled = true
 on_change = "restart"
+
+# Щит покраснел → одно уведомление (vpn.attention, правила — notify/notify.toml). Состояние щита
+# (/run/netguard/status.json) пишет netguard-watch; читать его может любой: netguard status --json (задача 3).
+# Пользовательская служба — уведомления идут в сессию.
+[bootstrap.linux.systemd.units.netguard-notify]
+description = "netguard-notify: уведомление, когда щит VPN покраснел"
+part_of = ["graphical-session.target"]
+after = ["graphical-session.target"]
+exec_start = "/usr/local/sbin/netguard notify"
+restart = "on-failure"
+wanted_by = ["graphical-session.target"]
