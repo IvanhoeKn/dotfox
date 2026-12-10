@@ -1,0 +1,83 @@
+# Политика посредника секретов → ~/.config/secret-broker/policy.toml (симлинк, mise.desktop.toml).
+# Брокер ничего не решает сам: первое совпавшее правило [[rules]] выигрывает, не совпало ни одно — [defaults].
+# Проверка: `sb check`. Неизвестный ключ — ошибка (опечатка не должна молча ослабить правило).
+#
+# Действия: allow — без вопроса; ask — окно в Noctalia; deny — отказ без окна.
+# (authenticate — пароль системы через polkit — фаза 5, сейчас его нет.)
+
+[defaults]
+action = "ask"
+grant_ttl = "15m"       # кнопка «На 15 минут»: тот же запросчик × запись × поле × способ, та же вкладка
+timeout = "60s"         # не ответил — отказ
+allow_stdout = false    # `sb get` (значение в вывод — его увидит модель) — только где разрешено явно
+
+# Окно одобрения — плагин Noctalia dotfox/secret-approve (noctalia/secret-approve/).
+# Отвечать на запросы может только процесс, у которого в цепочке предков есть этот exe.
+[approver]
+exe = ["/usr/bin/noctalia"]
+open_command = ["/usr/bin/noctalia", "msg", "panel-open", "dotfox/secret-approve:approve"]
+close_command = ["/usr/bin/noctalia", "msg", "panel-close", "dotfox/secret-approve:approve"]
+
+# MVP: тот же bw serve, что у плагина noctalia/bitwarden (Super+\ → /bw открывает сейф).
+# Позже: свой bw serve у брокера — "unix:///run/secret-broker/bw.sock" (Host-заголовок #22867 учтён).
+[backends.bitwarden]
+url = "http://127.0.0.1:8087"
+
+# ── Кто просит ────────────────────────────────────────────────────────────────────────────────
+# Узнаём по бинарнику (/proc/<pid>/exe, от ядра, а не из argv[0]) в цепочке предков `sb`:
+# ближайший совпавший выигрывает. Не узнали → «unknown» (через SSH — kind «remote»).
+# exe: маски пути (~, * — без «/», ** — что угодно); argv: маски всей командной строки того же процесса.
+
+[[requesters]]
+name = "claude-code"
+title = "Claude Code"
+kind = "agent"
+exe = ["/usr/bin/claude", "~/.local/share/claude/versions/*", "~/.local/bin/claude"]
+
+[[requesters]]
+name = "codex"
+title = "Codex"
+kind = "agent"
+exe = ["~/.local/share/mise/installs/node/**/bin/node", "/usr/bin/node"]
+argv = ["*codex*"]
+
+[[requesters]]
+name = "hermes"
+title = "Hermes"
+kind = "agent"
+exe = ["~/.hermes/**", "/usr/bin/python3*", "~/.local/share/mise/installs/python/**"]
+argv = ["*hermes*"]
+
+[[requesters]]
+name = "make-secrets"
+title = "make secrets"
+kind = "tool"
+exe = ["/usr/bin/make"]
+argv = ["make secrets*", "make -C * secrets*"]
+
+# ── Правила ───────────────────────────────────────────────────────────────────────────────────
+
+# Банк, почта, сам Bitwarden — метка never-agents в items.toml: не выдаём никому через брокер.
+[[rules]]
+requesters = ["*"]
+items = ["label:never-agents"]
+action = "deny"
+note = "never-agents"
+
+# Самопроверка: публичная строка, не секрет (`sb get sb://sb-selftest/password` → sb-selftest-ok).
+[[rules]]
+requesters = ["*"]
+items = ["sb-selftest"]
+action = "allow"
+allow_stdout = true
+note = "selftest"
+
+# make secrets: одно окно на весь список, без «на 15 минут» (каждый прогон — свой вопрос).
+[[rules]]
+requesters = ["make-secrets"]
+items = ["*"]
+action = "ask"
+grant_ttl = "0s"
+note = "make secrets"
+
+# Всё остальное (агенты, ssh, ты сам в терминале) — [defaults]: окно каждый раз, «на 15 минут» по кнопке.

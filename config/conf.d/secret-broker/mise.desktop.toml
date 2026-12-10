@@ -1,0 +1,44 @@
+# Посредник секретов: агент (или make secrets) просит пароль/TOTP → окно в Noctalia «кто, что, куда» →
+# Разрешить / На 15 минут / Отклонить → значение уходит только в окружение запущенной команды.
+# docs/backlog.md п. 65, docs/plan.md §2.2 и §6, исследование ~/yt-notes/research/secret-broker/.
+#
+#   sb run --env X=sb://mihomo-api/password -- команда    значение — только в env команды
+#   sb get sb://<запись>/<поле>                          в stdout, только где policy.toml разрешает
+#   sb status · sb log · sb check
+#
+# Что где:
+#   src/                         Go: брокер и клиент — один бинарник (stdlib + BurntSushi/toml)
+#   setup.sh, build.sh           сборка в Docker (golang по digest) → /usr/local/bin/sb, secret-brokerd
+#   policy.toml, items.toml      правила и карта «логическое имя → запись Bitwarden» (симлинки ниже)
+#   noctalia/secret-approve/     плагин Noctalia с окном одобрения (источник-папка в noctalia/config.toml)
+#
+# Уровень защиты — MVP (исследование §3.3, уровень 1): брокер под твоим UID, `bw serve` общий с плагином
+# noctalia/bitwarden на 127.0.0.1:8087. Защищает от ошибок и prompt injection агентов (видно, кто и что
+# просит), но не от вредоносного кода под твоим же пользователем: тот прочитает 127.0.0.1:8087 напрямую
+# или поправит policy.toml. Укрепление — фаза 5 (свой пользователь, свой bw serve на сокете, /etc).
+#
+# Удалить: убрать папку → `mise bootstrap unapply` для неё (служба, симлинки) +
+# `sudo rm -f /usr/local/bin/sb /usr/local/bin/secret-brokerd` (+ ~/.local/state/secret-broker — журнал);
+# в noctalia/config.toml убрать источник dotfox и dotfox/secret-approve из enabled.
+
+# Сборка и установка бинарника (идемпотентно: исходники не менялись — ничего не делает).
+# Docker ставит модуль docker/ (тот же слой desktop). ~/.config/mise — симлинк на config/ репо.
+[bootstrap.hooks.post-packages]
+description = "secret-broker: sb из src/ — сборка в Docker (golang по digest), тесты, /usr/local/bin/sb"
+run = 'sh "$HOME/.config/mise/conf.d/secret-broker/setup.sh"'
+
+# Правила и карта записей — из репо. Брокер перечитывает их на каждый запрос: правка действует сразу.
+# Файл с ошибкой → все запросы отклоняются (config_invalid), пока не исправишь (`sb check`).
+[dotfiles]
+"~/.config/secret-broker/policy.toml" = "policy.toml"
+"~/.config/secret-broker/items.toml" = "items.toml"
+
+# Сам брокер — служба сессии: ей нужен Wayland-сеанс (окно в Noctalia), без сессии ей делать нечего.
+# Сокет: $XDG_RUNTIME_DIR/secret-broker/sock (каталог 0700, сокет 0600). Журнал: ~/.local/state/secret-broker/audit.jsonl.
+[bootstrap.linux.systemd.units.secret-brokerd]
+description = "secret-brokerd: посредник секретов (окно одобрения в Noctalia)"
+part_of = ["graphical-session.target"]
+after = ["graphical-session.target"]
+exec_start = "/usr/local/bin/secret-brokerd"
+restart = "on-failure"
+wanted_by = ["graphical-session.target"]

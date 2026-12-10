@@ -1,0 +1,39 @@
+# Карта «логическое имя → запись в менеджере паролей» → ~/.config/secret-broker/items.toml (симлинк).
+# В refs и модулях пишем sb://<имя>/<поле>; переезд на другой менеджер = поменять ref здесь.
+#
+#   ref     bw://<ID записи> (надёжно: ID не повторяется) или bw://<точное имя записи> (должно быть одно);
+#           ID: `bw get item <имя> | jq -r .id` или в веб-сейфе в адресе записи.
+#   fields  какие поля можно просить: username, password, totp, notes, uri, fields.<имя поля>; пусто — любые
+#   labels  метки для policy.toml (never-agents — не выдавать никогда)
+#   title   как показать в окне
+#   match   адреса/хосты для будущего Quick fill (фаза 2)
+#
+# TOTP считает bw serve (нужен Bitwarden Premium); без Premium запрос кончится ошибкой premium_required.
+
+# Пароль API mihomo (его спрашивает metacubexd) → make secrets → /etc/mihomo/secret.env.
+[items.mihomo-api]
+title = "mihomo API"
+ref = "bw://mihomo-api"
+fields = ["password"]
+match = ["http://127.0.0.1:19090"]
+
+# Проверка брокера без сейфа: публичные строки (password → sb-selftest-ok, username → selftest,
+# totp → 000000), не секреты. sb-selftest — без окна (policy.toml), sb-selftest-ask — с окном:
+#   sb run --env P=sb://sb-selftest-ask/password --env C=sb://sb-selftest-ask/totp -- sh -c 'test -n "$P" && echo ok'
+[items.sb-selftest]
+title = "Проверка посредника"
+ref = "selftest://"
+fields = ["password"]
+
+[items.sb-selftest-ask]
+title = "Проверка окна"
+ref = "selftest://"
+fields = ["username", "password", "totp"]
+
+# Пример на будущее — рабочий вход (логин + пароль + TOTP). ID записи — свой.
+# [items.keycloak-corp]
+# title = "Keycloak (работа)"
+# ref = "bw://3f9c…e21a"
+# fields = ["username", "password", "totp"]
+# labels = ["work"]
+# match = ["https://sso.corp.example"]

@@ -29,7 +29,7 @@
 | Шифрование диска | **Нет**, обычный ext4 | ✅ |
 | Воспроизводимость | **mise bootstrap** (пакеты, apt-источники, dotfiles, tools + `mise.lock`), запуск через **Makefile** | ✅ |
 | Структура репо | **папка = программа** (`config/conf.d/<прога>/`), **слой = пометка** в имени файла, машина = список слоёв (`env_sets`) | ✅ |
-| Секреты | шаблоны в репо, значения из **1Password** через `op run` при `make secrets` | ✅ |
+| Секреты | шаблоны в репо, ссылки `sb://` → посредник `sb` (окно в Noctalia) → **Bitwarden** при `make secrets`; старые `op://` — через `op run` | ✅ |
 | NVIDIA | драйвер из **apt-репо NVIDIA** (595+, open), настройки «niri на NVIDIA» в папке `niri/` | ✅ проверить на железе |
 | Мониторы | **сам niri** (без shikane): `host.kdl` на машину + общий `monitors.kdl`, logind `ExternalPower=lock` | ✅ проверить на железе |
 | Питание | **power-profiles-daemon** + лимит заряда 80 % (слой `asus`), без TLP/auto-cpufreq | ✅ |
@@ -96,7 +96,7 @@ dotfiles/
     ├── miserc.toml           # список машин: из каких слоёв каждая состоит (без ключа env!)
     ├── config.toml           # настройки mise (min_version, auto_env=false) + мелочь для любой машины
     ├── mise.lock             # точные версии CLI-утилит (mise lock --global), коммитим
-    ├── secrets.refs          # ссылки op://… для make secrets (не сами секреты)
+    ├── refs/*.refs           # ссылки sb://… (и старые op://…) для make secrets (не сами секреты)
     └── conf.d/
         ├── zsh/        mise.toml  zshrc  env.zsh
         ├── cli/        mise.toml                          # starship, atuin, zoxide, fzf
@@ -165,23 +165,38 @@ vivobook    = ["desktop", "asus", "intel-gpu", "work", "vivobook"]
 sudo apt install -y make git
 git clone https://github.com/<я>/dotfiles ~/work/dotfiles && cd ~/work/dotfiles
 make install MACHINE=work-laptop
-# войти в 1Password, включить интеграцию с CLI
+# открыть Bitwarden (Super+\ → /bw), ответить «Разрешить» в окне посредника
 make secrets
 ```
 
 | Цель | Что делает |
 |---|---|
 | `make install MACHINE=…` | curl/gpg → mise фиксированной версии (`mise.run` + `MISE_VERSION`) → бэкап мешающих дефолтных файлов → `mise bootstrap --from … --config-dir config -E <машина> --save-env` |
-| `make secrets` | `op run --env-file=config/secrets.refs -- mise bootstrap` со слоем секретов |
+| `make secrets` | `scripts/secrets.sh`: `sb run --env-file …` (ссылки `sb://`, одно окно) и `op run` (оставшиеся `op://`) вокруг `mise bootstrap` (§2.2) |
 | `make update` | `git pull` + `mise bootstrap` |
 | `make check` | `mise bootstrap --dry-run` |
 
 ### 2.2 Секреты
 
-Публичный репо хранит **шаблоны с дырками**, значения лежат в 1Password и подставляются при
+Публичный репо хранит **шаблоны с дырками**, значения лежат в менеджере паролей и подставляются при
 `make secrets`: шаблон `{{ secret(name="ar_token") }}` → `[bootstrap.secrets]` берёт значение
-из переменной окружения → её заполняет `op run` по ссылке `op://…` из `config/secrets.refs`.
-Нет 1Password — mise останавливается до записи файлов.
+из переменной окружения → её заполняет `scripts/secrets.sh` по ссылкам из `config/refs/*.refs`.
+
+**Ссылки не зависят от менеджера (с 2026-12-10):** в refs пишем `ИМЯ=sb://<запись>/<поле>`, а куда
+указывает запись (`bw://<ID или имя>` в Bitwarden), знает один файл —
+`config/conf.d/secret-broker/items.toml`. Значения отдаёт **посредник секретов** `sb`
+(`secret-brokerd`, модуль `secret-broker/`): на весь `make secrets` одно окно в Noctalia «make secrets
+просит …» → Разрешить. Строки `op://…` пока работают через `op run` (смешанный файл можно), их
+переводим по мере переезда записей. Переезд на другой менеджер = поменять `ref` в `items.toml`.
+
+| Как просить | Что происходит |
+|---|---|
+| `sb run --env X=sb://запись/поле -- команда` | окно → значение только в окружении команды (агенту — код возврата и вывод) |
+| `sb get sb://запись/поле` | значение в stdout — только где в `policy.toml` есть `allow_stdout` (по умолчанию нельзя) |
+| `sb status`, `sb log`, `sb check` | состояние, журнал без значений (`~/.local/state/secret-broker/audit.jsonl`), проверка правил |
+
+Правила — `secret-broker/policy.toml` (первое совпавшее: кто × запись → allow / ask / deny, «на 15
+минут», deny-лист по меткам), «папки для агентов» в Bitwarden нет.
 
 | Что | Где хранится | Куда попадает |
 |---|---|---|
@@ -466,9 +481,21 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 («куча всего навалено»), но **его всплывающие окна — образец**: Quick Access, одобрение доступа CLI
 (polkit-окно «кто просит»), окно SSH-агента. Их повторяем поверх Bitwarden своим посредником —
 исследование и проект: backlog п. 65, `~/yt-notes/research/secret-broker/`.
-Модули не привязаны к менеджеру: в `config/refs/*.refs` ссылки с префиксом бэкенда (`op://`, `bw://`),
-`make secrets` выбирает бэкенд по префиксу. 1Password остаётся установленным до переезда `make secrets`
-и для сравнения поведения окон; потом модуль удаляется.
+Модули не привязаны к менеджеру: в `config/refs/*.refs` ссылки `sb://<запись>/<поле>`, запись → Bitwarden
+в `secret-broker/items.toml` (§2.2); старые `op://` пока работают через `op run`. 1Password остаётся
+установленным, пока в refs есть `op://`, и для сравнения поведения окон; потом модуль удаляется.
+
+**Посредник секретов — MVP сделан (2026-12-10, backlog п. 65).** `secret-brokerd` + `sb` (Go, один
+бинарник, сборка в Docker из `secret-broker/src`), служба сессии, сокет `$XDG_RUNTIME_DIR/secret-broker/sock`.
+Кто просит — по ядру (`SO_PEERCRED` + pidfd → `/proc/<pid>/exe`, папка, цепочка предков), правила —
+`policy.toml`, окно — плагин Noctalia `dotfox/secret-approve` (панель по центру, слой overlay, работает в
+«Фокусе»; Enter — Разрешить, Esc — Отклонить, 60 с без ответа — отказ). Агентам можно давать любые записи,
+включая рабочий Keycloak с TOTP, **только через окно** и твоё «Разрешить». TOTP считает `bw serve`
+(нужен Premium; без него — понятная ошибка `premium_required`).
+Уровень защиты — 1 из 3 (исследование §3.3): от ошибок и prompt injection агентов, не от вредоносного кода
+под твоим пользователем (`bw serve` на 127.0.0.1:8087 открыт всем локальным процессам, пока сейф открыт).
+Дальше: свой `bw serve` у брокера на сокете под отдельным пользователем, политика в `/etc`, polkit для
+важного (фаза 5), Quick fill (фаза 2).
 
 ### 6.1 1Password (справочно)
 
