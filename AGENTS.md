@@ -15,6 +15,8 @@ zsh) и серверы, разворачиваются через `mise bootstra
 | Выжимка видео Мокевнина про Vim и агентов | `~/yt-notes/orgprog-vim/vim-vyzhimka.md` |
 | Скриншоты и видео оболочек (Noctalia, DMS, Quickshell…) | `~/yt-notes/shells/` |
 | Dotfiles Мокевнина (референс) | github.com/mokevnin/dotfiles |
+| Правила для любого своего UI (вид, тексты, языки, метод) | `docs/ui-rules.md` |
+| Что из локальных доработок можно отдать PR'ом наверх | `docs/upstream.md` |
 | Накопленные рецепты и факты агента | skill `linux-workstation-setup` (грузить через skill_view) |
 
 ## Правила
