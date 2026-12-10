@@ -204,10 +204,11 @@ def close_notification(iid):
                    capture_output=True, timeout=5)
 
 
-def notify(iid, title, body, action=None, on_action=None):
-    """Уведомление с кнопкой. Ждёт нажатия в своём потоке (notify-send --wait), id — чтобы потом закрыть."""
+def notify(iid, title, body, action=None, on_action=None, category="vpn.attention"):
+    """Уведомление с кнопкой. Ждёт нажатия в своём потоке (notify-send --wait), id — чтобы потом закрыть.
+    Категории — правила notify/notify.toml (задача 4): vpn.attention, vpn.session-expiring.soon."""
     close_notification(iid)
-    cmd = ["notify-send", "-a", "NetBird", "-c", "x-dotfox.vpn.attention", "-i", "network-vpn", "-p"]
+    cmd = ["notify-send", "-a", "NetBird", "-c", f"x-dotfox.{category}", "-i", "network-vpn", "-p"]
     if action:
         cmd += ["-A", f"go={action}", "--wait"]
     cmd += [title, body]
@@ -312,7 +313,8 @@ def cmd_watch():
                 elif act == "notify_extend":
                     left = max(1, round((_ts(cur["expiring"]) - now).total_seconds() / 60))
                     notify(iid, t(lg, "extend.title", name=nm), t(lg, "extend.body", min=left),
-                           t(lg, "extend.action"), on_action=lambda i=iid: _spawn_login(i))
+                           t(lg, "extend.action"), on_action=lambda i=iid: _spawn_login(i),
+                           category="vpn.session-expiring.soon")
                 elif act == "close":
                     close_notification(iid)
             if cur["state"] != "unknown":

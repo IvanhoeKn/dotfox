@@ -25,6 +25,7 @@ DNS контейнеров: при TUN mihomo (`tun.enable: true` в /etc/mihomo
 import ipaddress
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -215,9 +216,17 @@ def cmd_check():
 
 
 def notify(title, body):
+    """Категория network.conflict — обычное уведомление: без звука, «Фокус» не пробивает, остаётся в истории
+    (правила — notify/notify.toml, задача 4). Проблема настоящая, но не срочная: лечится make install в перерыве.
+    Пока модуль notify не установлен — тот же уровень через notify-send."""
+    if shutil.which("dotfox-notify"):
+        cmd = ["dotfox-notify", "network.conflict", title, body, "--app", "Сеть", "--icon", "network-error"]
+    else:
+        cmd = ["notify-send", "-a", "Сеть", "-c", "x-dotfox.network.conflict", "-i", "network-error", title, body]
     try:
-        subprocess.run(["notify-send", "-a", "Сеть", "-u", "critical", "-c", "x-dotfox.network",
-                        "-i", "network-error", title, body], timeout=10)
+        r = subprocess.run(cmd, timeout=10)
+        if r.returncode == 2:
+            print(f"netpool: dotfox-notify отклонил категорию network.conflict: {title}", file=sys.stderr)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"netpool: уведомление не ушло ({e}): {title}: {body}", file=sys.stderr)
 
