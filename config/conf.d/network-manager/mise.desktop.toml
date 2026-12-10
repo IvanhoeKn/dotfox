@@ -35,3 +35,9 @@ enabled = true
 state = "running"
 enabled = true
 on_change = "restart"
+
+# Свежий systemd-resolved: dbus-daemon не знает политику org.freedesktop.resolve1, пока его не
+# перечитать — resolvectl виснет, NM не может отдать DNS, имена не резолвятся (2026-12-10).
+[bootstrap.hooks.post-packages]
+description = "network-manager: перечитать политики D-Bus (systemd-resolved)"
+run = "sudo systemctl reload dbus; true"
