@@ -10,12 +10,12 @@ custom_palette = "JetBrains"  # palettes/JetBrains.json: тёмная — JetBra
 # Строгий вид «как macOS»: малые скругления, без обводок у кнопок/карточек, Inter.
 [shell]
 font_family = "Inter"
-corner_radius_scale = 0.6
+corner_radius_scale = 0.8
 button_borders = false
 card_borders = false
 
 [shell.shadow]
-alpha = 0.35
+alpha = 0.45
 
 # Выпадающие панели: слегка прозрачные (под ними блюр niri), тонкая линия по краю.
 [shell.panel]
@@ -25,8 +25,7 @@ alpha = 0.35
 open_near_click_control_center = true
 control_center_position = "center"
 transparency_mode = "soft"
-borders = true
-border_width = 1.0
+borders = false               # как на Mac: панель отделяет тень, не рамка
 shadow = true
 
 [theme.templates]
@@ -38,6 +37,11 @@ shadow = true
 enable_builtin_templates = true
 builtin_ids = ["ghostty", "gtk3", "gtk4"]
 
+# Свой шаблон: цвета рамок окон niri по теме → ~/.config/niri/theme-colors.kdl (include в config.kdl).
+[theme.templates.user.niri-colors]
+input_path  = "~/.config/noctalia/templates/niri-colors.kdl"
+output_path = "~/.config/niri/theme-colors.kdl"
+
 [bar.default]
 position = "top"
 # «Остров» по центру (вариант A, ~/yt-notes/gallery/bars): плавает, ~60% ширины, тонкая линия,
@@ -47,10 +51,9 @@ margin_ends = "20%"
 margin_edge = 6
 radius = 10
 concave_edge_corners = false
-background_opacity = 0.72
+background_opacity = 0.85    # 0.72 не проходил контраст 4.5:1 на светлых обоях
 compositor_blur = true
-border = "outline_variant"
-border_width = 1.0
+border_width = 0.0
 shadow = true
 padding = 12
 widget_spacing = 6

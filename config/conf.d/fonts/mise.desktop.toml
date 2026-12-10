@@ -3,3 +3,20 @@
 "apt:fonts-inter" = "latest"
 "apt:fonts-jetbrains-mono" = "latest"
 "apt:fonts-noto-color-emoji" = "latest"
+
+# Шрифты по умолчанию для всех программ (Firefox, GTK, Qt, экран входа): без этого fontconfig
+# отдаёт DejaVu. Системно, чтобы и greeter (другой пользователь) видел то же самое.
+[bootstrap.files."/etc/fonts/local.conf"]
+content = """<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!-- dotfiles (config/conf.d/fonts/mise.desktop.toml): Inter — интерфейс, JetBrains Mono — моноширинный -->
+<fontconfig>
+  <alias><family>sans-serif</family><prefer><family>Inter</family><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
+  <alias><family>monospace</family><prefer><family>JetBrains Mono</family><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>emoji</family><prefer><family>Noto Color Emoji</family></prefer></alias>
+</fontconfig>
+"""
+owner = "root"
+group = "root"
+mode = "0644"

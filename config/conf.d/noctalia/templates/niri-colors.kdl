@@ -1,0 +1,8 @@
+// Генерирует Noctalia (шаблон dotfiles: config/conf.d/noctalia/templates/niri-colors.kdl).
+// Рамка активного окна — акцент палитры; неактивных — едва заметная линия цвета текста.
+layout {
+    border {
+        active-color "{{ colors.primary.default.hex }}"
+        inactive-color "{{ colors.on_surface.default.rgba | set_alpha 0.09 }}"
+    }
+}

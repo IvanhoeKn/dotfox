@@ -42,3 +42,4 @@ phase = "pre-packages"
 "~/.config/noctalia/config.toml" = "config.toml"
 # своя палитра (тёмная — JetBrains High Contrast, светлая — JetBrains Light)
 "~/.config/noctalia/palettes/JetBrains.json" = "palettes/JetBrains.json"
+"~/.config/noctalia/templates/niri-colors.kdl" = "templates/niri-colors.kdl"

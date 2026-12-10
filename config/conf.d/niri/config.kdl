@@ -201,13 +201,15 @@ layout {
     border {
         // The settings are the same as for the focus ring.
         // If you enable the border, you probably want to disable the focus ring.
-        // dotfiles: рамка 1 px, как у окон macOS: заметная у активного, почти невидимая у остальных
+        // dotfiles: «как на Mac» — тень + тонкая рамка (≈2 физ. px), у активного окна — акцент палитры.
+        // Цвета здесь запасные: настоящие по теме (тёмная/светлая) пишет шаблон Noctalia в
+        // ~/.config/niri/theme-colors.kdl (подключается в конце файла).
         width 1
-        active-color "#ffffff59"
+        active-color "#ed864a"
         inactive-color "#ffffff14"
 
         // Color of the border around windows that request your attention.
-        urgent-color "#9b0000"
+        urgent-color "#fa3232"
 
         // Gradients can use a few different interpolation color spaces.
         // For example, this is a pastel rainbow gradient via in="oklch longer hue".
@@ -251,7 +253,7 @@ layout {
         offset x=0 y=6
 
         // You can also change the shadow color and opacity.
-        color "#00000066"
+        color "#000000b3"  // dotfiles: у активного плотнее — фокус видно и по тени
         inactive-color "#00000033"
     }
 
@@ -685,4 +687,6 @@ debug {
 // dotfiles: экран этой машины (слой машины кладёт host.kdl), затем общие внешние мониторы.
 // Первый подходящий блок output побеждает, поэтому host.kdl раньше monitors.kdl.
 include optional=true "~/.config/niri/host.kdl"
+// цвета рамок по теме — генерирует Noctalia (config/conf.d/noctalia/templates/niri-colors.kdl)
+include optional=true "~/.config/niri/theme-colors.kdl"
 include "~/.config/niri/monitors.kdl"
