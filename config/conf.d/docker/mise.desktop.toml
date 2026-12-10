@@ -82,14 +82,13 @@ mode = "0755"
 
 # Сторож: новый маршрут (NetBird прислал подсеть после входа, сменилась Wi-Fi-сеть) пересёкся с пулом
 # Docker → уведомление «перезапусти make install». Пользовательская служба — уведомления идут в сессию.
-[bootstrap.services.netpool-watch]
-scope = "user"
+[bootstrap.linux.systemd.units.netpool-watch]
 description = "netpool: сеть Docker не должна пересекаться с маршрутами VPN"
-command = "/usr/local/bin/netpool watch"
-restart = "on-failure"
-wanted_by = ["graphical-session.target"]
 part_of = ["graphical-session.target"]
 after = ["graphical-session.target"]
+exec_start = "/usr/local/bin/netpool watch"
+restart = "on-failure"
+wanted_by = ["graphical-session.target"]
 
 # postinst сам включает и запускает docker; перезапуском после смены пула управляет netpool.
 [bootstrap.services.docker]
