@@ -69,7 +69,11 @@ local function whoTitle()
   if w.kind == "remote" then
     return tr("who.remote")
   end
-  local comm = (w.process and w.process.comm) or "?"
+  local comm = w.process and w.process.comm
+  if comm == nil or comm == "" then
+    -- родитель sb уже завершился (sb запустили в фоне и бросили) — кто просил, не узнать
+    return tr("who.detached")
+  end
   return tr("who.program", { name = comm })
 end
 
@@ -163,7 +167,8 @@ function render()
 
   local facts = {}
   -- «кто» в строке фактов: имя запросчика или программа, плюс откуда (SSH / эмулятор терминала)
-  local whoLine = if req.who.known then whoTitle() else ((req.who.process and req.who.process.comm) or "?")
+  local comm = req.who.process and req.who.process.comm
+  local whoLine = if req.who.known or comm == nil or comm == "" then whoTitle() else comm
   if req.who.via_ssh then
     whoLine = whoLine .. " · " .. tr("who.via_ssh")
   elseif req.who.terminal ~= "" then
@@ -271,8 +276,9 @@ function onOpen(context)
   end, 5000)
 end
 
--- задержка против промаха: кнопки оживают через ARM_MS после показа. Кадры — для точности;
--- при повторном открытии панели они приходят не всегда (5.7.0), поэтому то же проверяет update().
+-- задержка против промаха: кнопки оживают через ARM_MS после показа. Кадры — для точности,
+-- update() раз в секунду — запасной путь, если кадров не будет.
+-- (Серая «Разрешить» на скриншотах — это наведение курсора: hover в Noctalia заменяет заливку.)
 local function tryArm()
   if not armed and noctalia.nowMs() - shownAt >= ARM_MS then
     armed = true

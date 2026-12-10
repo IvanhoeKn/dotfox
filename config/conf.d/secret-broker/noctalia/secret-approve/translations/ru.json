@@ -8,6 +8,7 @@
   },
   "who": {
     "remote": "Процесс по SSH",
+    "detached": "Программа без родителя",
     "program": "Программа «{name}»",
     "via_ssh": "через SSH"
   },
