@@ -210,11 +210,11 @@ function render()
   table.insert(head, ui.label({ text = titleText, fontSize = TITLE_SIZE, fontWeight = "semibold", color = "on_surface", maxLines = 3 }))
   if n == 1 then
     local it = req.items[1]
-    local line = needText(it.fields)
+    -- что нужно и куда уйдёт — двумя короткими строками: склейка через «·» рвалась на имени команды
+    table.insert(head, label(needText(it.fields)))
     if req.delivery ~= "stdout" then
-      line ..= " · " .. tr(if #it.fields == 1 then "dest.env.one" else "dest.env.many", { cmd = cmd })
+      table.insert(head, label(tr(if #it.fields == 1 then "dest.env.one" else "dest.env.many", { cmd = cmd })))
     end
-    table.insert(head, label(line))
   else
     for _, it in req.items do
       table.insert(head, label(itemNames[it.item] .. " — " .. joinFields(it.fields)))

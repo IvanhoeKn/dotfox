@@ -45,9 +45,9 @@
   },
   "dest": {
     "env": {
-      "one": "sent only to {cmd}",
-      "many": "sent only to {cmd}",
-      "all": "Sent only to {cmd}"
+      "one": "Sent only to {cmd}",
+      "many": "Sent only to {cmd}",
+      "all": "All sent only to {cmd}"
     },
     "stdout": "The value will be printed where the model can read it"
   },
