@@ -14,7 +14,7 @@
 set -eu
 
 BASE_VERSION=5.7.0-1+deb13u1
-PKG_VERSION=5.7.0-1+deb13u1+dotfox2   # > официального 5.7.0-1+deb13u1, < следующего 5.7.1-1…
+PKG_VERSION=5.7.0-1+deb13u1+dotfox3   # > официального 5.7.0-1+deb13u1, < следующего 5.7.1-1…
 POOL=https://pkg.noctalia.dev/deb/trixie
 ORIG=noctalia_5.7.0.orig.tar.gz
 DEBTAR=noctalia_5.7.0-1+deb13u1.debian.tar.xz

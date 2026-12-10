@@ -1,0 +1,4 @@
+# Порядок наложения патчей (как debian/patches/series): каждый следующий сделан поверх предыдущих.
+lockscreen-wake-key.patch
+notifications-compact.patch
+lockscreen-minimal.patch

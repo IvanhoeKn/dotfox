@@ -31,7 +31,13 @@ cd /work
 rm -rf src
 dpkg-source -x --no-check ./*.dsc src >/dev/null
 cd src
-for p in /patches/*.patch; do
+# Порядок — из /patches/series (без него — по алфавиту).
+if [ -f /patches/series ]; then
+	list=$(grep -v -e '^#' -e '^[[:space:]]*$' /patches/series | sed 's|^|/patches/|')
+else
+	list=$(ls /patches/*.patch)
+fi
+for p in $list; do
 	name=dotfox-$(basename "$p")
 	cp "$p" "debian/patches/$name"
 	echo "$name" >> debian/patches/series
@@ -54,6 +60,10 @@ g++ -std=c++23 -Wall -Wextra -Werror -I. -Isrc -o /tmp/wake_key_guard_test \
 	tests/lockscreen_wake_key_guard_test.cpp src/shell/lockscreen/wake_key_guard.cpp
 /tmp/wake_key_guard_test
 echo "noctalia: тест lockscreen_wake_key_guard — ок"
+g++ -std=c++23 -Wall -Wextra -Werror -I. -Isrc -o /tmp/lockscreen_minimal_test \
+	tests/lockscreen_minimal_test.cpp src/shell/lockscreen/lockscreen_minimal.cpp
+/tmp/lockscreen_minimal_test
+echo "noctalia: тест lockscreen_minimal — ок"
 
 dpkg-buildpackage -b -uc -us -j"$(nproc)" >/work/build.log 2>&1 || { tail -60 /work/build.log; exit 1; }
 ls -1 /work/*.deb

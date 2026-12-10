@@ -1,0 +1,1450 @@
+Description: lock screen: opt-in macOS-like "minimal" layout for the login box
+ Login box `layout = "minimal"` (default layouts unchanged):
+  * avatar (~/.face.icon, ~/.face, AccountsService icon, or the `avatar` setting; else the first
+    letter) and a user label above the field; `user_label` template with {user}, {host}, {name}
+    (GECOS full name) — default "{name}";
+  * borderless pill field (on_surface at low alpha), centered text, keyboard layout as a quiet label
+    inside the field on the right (Caps Lock glyph replaces it), no reveal / login buttons;
+  * one status line under the field ("Incorrect password", "Caps Lock is on"); the field shakes on
+    a failed attempt;
+  * session actions as round buttons at the bottom centre of the screen, label under the icon;
+  * an action with countdown_seconds > 0 shows a full-screen countdown instead of the field:
+    "Shutting down in N s", a shrinking bar, Cancel / Shut Down Now; Esc cancels, Enter runs now.
+ New per-action option `show_on_lockscreen` (default true): keep an action in the session menu but
+ off the lock screen (e.g. Log Out).
+ Colours only from palette roles. New strings (en, ru): lockscreen.{actions.*, countdown.*,
+ enter-password, incorrect-password}. Unit test: tests/lockscreen_minimal_test.cpp.
+Author: dotfox <43515140+IvanhoeKn@users.noreply.github.com>
+Forwarded: not-yet (planned upstream PRs, see dotfox docs/upstream.md)
+Last-Update: 2026-12-11
+---
+diff --git a/assets/translations/en.json b/assets/translations/en.json
+index ed08b15..e6c766c 100644
+--- a/assets/translations/en.json
++++ b/assets/translations/en.json
+@@ -934,9 +934,27 @@
+     }
+   },
+   "lockscreen": {
++    "actions": {
++      "restart": "Restart",
++      "shut-down": "Shut Down",
++      "sleep": "Sleep"
++    },
+     "authenticating": "Authenticating…",
+     "authentication-failed": "Authentication failed",
+     "caps-lock-on": "Caps Lock is on",
++    "countdown": {
++      "action": "{action} in {seconds} s",
++      "cancel": "Cancel",
++      "logout": "Logging out in {seconds} s",
++      "reboot": "Restarting in {seconds} s",
++      "reboot-now": "Restart Now",
++      "run-now": "Now",
++      "shutdown": "Shutting down in {seconds} s",
++      "shutdown-now": "Shut Down Now",
++      "suspend": "Sleeping in {seconds} s"
++    },
++    "enter-password": "Enter Password",
++    "incorrect-password": "Incorrect password",
+     "password-cleared": "Password cleared",
+     "password-placeholder": "Password",
+     "ready": "Type your password and press Enter.",
+diff --git a/assets/translations/ru.json b/assets/translations/ru.json
+index c55124a..413a0bf 100644
+--- a/assets/translations/ru.json
++++ b/assets/translations/ru.json
+@@ -934,9 +934,27 @@
+     }
+   },
+   "lockscreen": {
++    "actions": {
++      "restart": "Перезагрузка",
++      "shut-down": "Выключение",
++      "sleep": "Сон"
++    },
+     "authenticating": "Аутентификация…",
+     "authentication-failed": "Не удалось пройти аутентификацию",
+     "caps-lock-on": "Caps Lock включён",
++    "countdown": {
++      "action": "{action} через {seconds} с",
++      "cancel": "Отмена",
++      "logout": "Выход через {seconds} с",
++      "reboot": "Перезагрузка через {seconds} с",
++      "reboot-now": "Перезагрузить сейчас",
++      "run-now": "Сейчас",
++      "shutdown": "Выключение через {seconds} с",
++      "shutdown-now": "Выключить сейчас",
++      "suspend": "Сон через {seconds} с"
++    },
++    "enter-password": "Введите пароль",
++    "incorrect-password": "Неверный пароль",
+     "password-cleared": "Пароль удалён",
+     "password-placeholder": "Пароль",
+     "ready": "Введите пароль и нажмите Enter.",
+diff --git a/meson.build b/meson.build
+index ed4ee8b..7712c74 100644
+--- a/meson.build
++++ b/meson.build
+@@ -603,6 +603,8 @@ _noctalia_sources = files(
+   'src/shell/desktop/editor/desktop_widgets_editor_settings.cpp',
+   'src/shell/desktop/desktop_widgets_host.cpp',
+   'src/shell/lockscreen/lockscreen_login_box.cpp',
++  'src/shell/lockscreen/lockscreen_minimal.cpp',
++  'src/shell/lockscreen/lock_surface_minimal.cpp',
+   'src/shell/lockscreen/lockscreen_widgets_controller.cpp',
+   'src/shell/lockscreen/lockscreen_widgets_host.cpp',
+   'src/shell/desktop/widgets/desktop_audio_visualizer_widget.cpp',
+@@ -1313,6 +1315,7 @@ if build_tests
+     'lane_selection_token',
+     'launcher_category_state',
+     'location_service',
++    'lockscreen_minimal',
+     'lockscreen_session_actions',
+     'lockscreen_wake_key_guard',
+     'math_provider',
+diff --git a/src/config/config_overrides.cpp b/src/config/config_overrides.cpp
+index c783546..8c2d9e4 100644
+--- a/src/config/config_overrides.cpp
++++ b/src/config/config_overrides.cpp
+@@ -544,6 +544,9 @@ namespace {
+                 row.insert_or_assign("lockscreen_shortcut", keyChordToString(*item.lockscreenShortcut));
+               }
+               row.insert_or_assign("countdown_seconds", item.countdownSeconds);
++              if (!item.showOnLockscreen) {
++                row.insert_or_assign("show_on_lockscreen", false);
++              }
+               array.push_back(std::move(row));
+             }
+             table.insert_or_assign(key, std::move(array));
+diff --git a/src/config/config_types.h b/src/config/config_types.h
+index 00ff18d..2ca428e 100644
+--- a/src/config/config_types.h
++++ b/src/config/config_types.h
+@@ -288,6 +288,8 @@ struct SessionPanelActionConfig {
+   std::optional<KeyChord> lockscreenShortcut = std::nullopt;
+   /// When > 0, the action arms a countdown (seconds) before running; activate again to confirm immediately.
+   double countdownSeconds = 0.0;
++  /// False keeps the action in the session menu but off the lock screen buttons.
++  bool showOnLockscreen = true;
+ 
+   bool operator==(const SessionPanelActionConfig&) const = default;
+ };
+diff --git a/src/config/schema/config_schema_shell.cpp b/src/config/schema/config_schema_shell.cpp
+index 0f65e0d..526f01f 100644
+--- a/src/config/schema/config_schema_shell.cpp
++++ b/src/config/schema/config_schema_shell.cpp
+@@ -358,6 +358,7 @@ namespace noctalia::config::schema {
+               }
+           ),
+           field(&SessionPanelActionConfig::countdownSeconds, "countdown_seconds"),
++          field(&SessionPanelActionConfig::showOnLockscreen, "show_on_lockscreen"),
+       };
+       return s;
+     }
+diff --git a/src/shell/lockscreen/lock_surface.cpp b/src/shell/lockscreen/lock_surface.cpp
+index bab3d2f..f0519ba 100644
+--- a/src/shell/lockscreen/lock_surface.cpp
++++ b/src/shell/lockscreen/lock_surface.cpp
+@@ -642,6 +642,8 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
+       )
+   );
+ 
++  buildMinimalScene();
++
+   {
+     auto transitionCover = std::make_unique<LockscreenTransitionCover>();
+     transitionCover->setVisible(false);
+@@ -768,6 +770,8 @@ void LockSurface::setLockedState(bool locked) {
+     focusPasswordField();
+   } else {
+     m_inputDispatcher.setFocus(nullptr);
++    m_minimalCountdown.reset();
++    m_minimalCountdownTimer.stop();
+   }
+   requestUpdate();
+ }
+@@ -793,11 +797,15 @@ void LockSurface::setPromptState(
+       && m_authenticating == authenticating) {
+     return;
+   }
++  const bool newError = error && !m_error;
+   m_user = std::move(user);
+   m_password = std::move(password);
+   m_status = std::move(status);
+   m_error = error;
+   m_authenticating = authenticating;
++  if (newError && isMinimalLayout()) {
++    startMinimalShake();
++  }
+   requestUpdate();
+ }
+ 
+@@ -1095,6 +1103,10 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
+   if (m_blackout) {
+     return;
+   }
++  if (m_locked && handleMinimalCountdownKey(event)) {
++    requestUpdate();
++    return;
++  }
+ 
+   if (m_locked && event.pressed) {
+     if (event.sym == XKB_KEY_XF86AudioPlay) {
+@@ -1343,6 +1355,7 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+     if (m_authPanel != nullptr) {
+       m_authPanel->setVisible(false);
+     }
++    hideMinimalScene();
+     layoutTransitionCover();
+     syncTransitionCover();
+     return;
+@@ -1355,18 +1368,19 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+   m_widgetLayer->setVisible(true);
+   const bool loginVisible = isLoginBoxEnabled();
+   const lockscreen_login_box::LoginBoxStyle loginStyle = resolveLoginStyle();
++  const bool minimal = loginVisible && loginStyle.layout == lockscreen_login_box::LayoutMode::Minimal;
+   m_loginPanel->setVisible(loginVisible);
+   m_loginContentRow->setVisible(loginVisible);
+   m_passwordField->setVisible(loginVisible);
+   if (m_passwordRevealButton != nullptr) {
+-    const bool showReveal = loginVisible && loginStyle.showPasswordReveal;
++    const bool showReveal = loginVisible && !minimal && loginStyle.showPasswordReveal;
+     m_passwordRevealButton->setVisible(showReveal);
+     if (!showReveal) {
+       m_passwordField->setPasswordRevealed(false);
+       m_passwordRevealButton->setGlyph("eye");
+     }
+   }
+-  m_loginButton->setVisible(loginVisible && loginStyle.showLoginButton);
++  m_loginButton->setVisible(loginVisible && !minimal && loginStyle.showLoginButton);
+ 
+   const bool regular = loginVisible && loginStyle.layout == lockscreen_login_box::LayoutMode::Regular;
+   ensureLayoutChipInPasswordRow();
+@@ -1438,8 +1452,17 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+   m_loginPanel->setStyleRadius(loginStyle.panelRadius);
+   m_loginPanel->setSoftness(1.0F);
+   m_loginPanel->setClipChildren(true);
++  if (minimal) {
++    // Only the pill: no card around it.
++    m_loginPanel->setFill(colorSpecFromRole(ColorRole::Surface, 0.0F));
++    m_loginPanel->setBorder(colorForRole(ColorRole::OutlineVariant, 0.0F), 0.0F);
++    m_loginPanel->setPadding(0.0F, 0.0F);
++    panelX += m_minimalShakeOffset;
++  } else {
++    m_loginPanel->setPadding(Style::spaceLg, Style::spaceLg);
++  }
+ 
+-  const float contentWidth = std::max(0.0F, panelWidth - 2.0F * Style::spaceLg);
++  const float contentWidth = std::max(0.0F, panelWidth - (minimal ? 0.0F : 2.0F * Style::spaceLg));
+ 
+   m_loginPanel->setJustify(regular ? FlexJustify::Start : FlexJustify::Center);
+ 
+@@ -1456,8 +1479,11 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+   const int maxForecastDays = weatherAlone ? kForecastDayCountAlone : kForecastDayCountPaired;
+   // Placeholder until fonts/glyphs are scaled below; recomputed after contentScale.
+   int forecastDaysFit = 0;
+-  const bool showLayoutChip =
+-      loginVisible && loginStyle.showKeyboardLayout && m_layoutChip != nullptr && m_layoutChip->visible();
++  const bool showLayoutChip = loginVisible
++      && !minimal
++      && loginStyle.showKeyboardLayout
++      && m_layoutChip != nullptr
++      && m_layoutChip->visible();
+ 
+   const lockscreen_login_box::RegularRowHeights rows = regular
+       ? lockscreen_login_box::regularRowHeights(panelHeight, showSession, showInfoExtras)
+@@ -1601,7 +1627,7 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+     m_infoRow->setJustify((mediaAlone || weatherAlone) ? FlexJustify::Center : FlexJustify::Start);
+   }
+ 
+-  const float controlHeight = regular ? rows.password : Style::controlHeight;
++  const float controlHeight = regular ? rows.password : (minimal ? Style::controlHeightSm : Style::controlHeight);
+   m_loginContentRow->setMinHeight(controlHeight);
+   m_loginContentRow->setMaxHeight(controlHeight);
+   m_loginContentRow->setMaxWidth(contentWidth);
+@@ -1644,7 +1670,20 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+ 
+   m_passwordField->setSurfaceOpacity(loginStyle.inputOpacity);
+   m_passwordField->setFrameRadius(loginStyle.inputRadius);
+-  m_passwordField->setTextAlign(loginStyle.centerPasswordText ? TextAlign::Center : TextAlign::Start);
++  m_passwordField->setTextAlign(
++      (minimal || loginStyle.centerPasswordText) ? TextAlign::Center : TextAlign::Start
++  );
++  m_passwordField->setFrameVisible(!minimal);
++  if (minimal) {
++    // The row is the pill; keep text clear of the layout label on the right and centred.
++    m_loginContentRow->setFill(colorSpecFromRole(ColorRole::OnSurface, 0.16F * loginStyle.inputOpacity));
++    m_loginContentRow->setRadius(controlHeight * 0.5F);
++    m_passwordField->setHorizontalPadding(Style::spaceMd + Style::controlHeightSm);
++  } else {
++    m_loginContentRow->setFill(colorSpecFromRole(ColorRole::Surface, 0.0F));
++    m_loginContentRow->setRadius(0.0F);
++    m_passwordField->setHorizontalPadding(Style::spaceMd);
++  }
+   m_passwordField->setControlHeight(controlHeight);
+   m_passwordField->setFontSize(bodySize);
+ 
+@@ -1663,12 +1702,17 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+   }
+ 
+   m_loginPanel->arrange(renderer, LayoutRect{panelX, panelY, panelWidth, panelHeight});
++  if (minimal && m_locked) {
++    layoutMinimalScene(renderer, sw, sh, LayoutRect{panelX, panelY, panelWidth, controlHeight});
++  } else {
++    hideMinimalScene();
++  }
+ 
+   // Auth panel: sibling above/below the login box (flips below when near the top edge).
+   if (m_authPanel != nullptr && m_authLabel != nullptr) {
+     bool statusError = false;
+     const std::string authText = resolveStatusText(loginStyle, statusError);
+-    const bool showAuth = m_locked && !m_blackout && loginVisible && !authText.empty();
++    const bool showAuth = m_locked && !m_blackout && loginVisible && !minimal && !authText.empty();
+     m_authPanel->setVisible(showAuth);
+     m_authLabel->setVisible(showAuth);
+     if (showAuth) {
+@@ -1746,6 +1790,11 @@ void LockSurface::updateCopy() {
+       m_layoutChip->setEnabled(m_layoutSwitchable);
+     }
+   }
++
++  if (style.layout != lockscreen_login_box::LayoutMode::Minimal) {
++    m_passwordField->setPlaceholder(i18n::tr("lockscreen.password-placeholder"));
++  }
++  updateMinimalCopy(style);
+ }
+ 
+ std::vector<SessionPanelActionConfig> LockSurface::resolveSessionActions() const {
+diff --git a/src/shell/lockscreen/lock_surface.h b/src/shell/lockscreen/lock_surface.h
+index 0751ee5..8d5913e 100644
+--- a/src/shell/lockscreen/lock_surface.h
++++ b/src/shell/lockscreen/lock_surface.h
+@@ -2,6 +2,8 @@
+ 
+ #include "capture/screencopy_capture.h"
+ #include "config/config_service.h"
++#include "config/config_types.h"
++#include "core/timer_manager.h"
+ #include "render/animation/animation_manager.h"
+ #include "render/core/color.h"
+ #include "render/core/shared_texture_cache.h"
+@@ -15,6 +17,7 @@
+ #include "wayland/surface.h"
+ 
+ #include <array>
++#include <chrono>
+ #include <cstdint>
+ #include <functional>
+ #include <memory>
+@@ -153,6 +156,25 @@ private:
+   bool passwordFieldContainsPoint(float sceneX, float sceneY) const;
+   void focusPasswordField();
+ 
++  // macOS-like "minimal" layout (lock_surface_minimal.cpp).
++  struct MinimalCountdown {
++    SessionPanelActionConfig action;
++    double totalMs = 0.0;
++    std::chrono::steady_clock::time_point startedAt;
++  };
++  void buildMinimalScene();
++  bool isMinimalLayout() const;
++  void hideMinimalScene();
++  void rebuildMinimalSessionButtons();
++  void updateMinimalCopy(const lockscreen_login_box::LoginBoxStyle& style);
++  void layoutMinimalScene(Renderer& renderer, float sw, float sh, const LayoutRect& pill);
++  void startMinimalShake();
++  void startMinimalCountdown(const SessionPanelActionConfig& action);
++  void tickMinimalCountdown();
++  void cancelMinimalCountdown();
++  void runMinimalCountdownNow();
++  bool handleMinimalCountdownKey(const KeyboardEvent& event);
++
+   ext_session_lock_surface_v1* m_lockSurface = nullptr;
+   wl_output* m_output = nullptr;
+   bool m_receivedConfigure = false;
+@@ -257,4 +279,28 @@ private:
+   std::string m_lastMediaArtist;
+   std::string m_lastWeatherFingerprint;
+   std::vector<std::string> m_lastSessionActionKeys;
++
++  Flex* m_minimalUserBlock = nullptr;
++  Flex* m_minimalAvatarCircle = nullptr;
++  Image* m_minimalAvatarImage = nullptr;
++  Label* m_minimalAvatarInitial = nullptr;
++  Label* m_minimalUserLabel = nullptr;
++  Label* m_minimalLayoutHint = nullptr;
++  Glyph* m_minimalCapsGlyph = nullptr;
++  Label* m_minimalStatus = nullptr;
++  Flex* m_minimalSessionRow = nullptr;
++  std::vector<Button*> m_minimalSessionButtons;
++  std::vector<std::string> m_lastMinimalActionKeys;
++  Flex* m_minimalCountdownBlock = nullptr;
++  Label* m_minimalCountdownTitle = nullptr;
++  Flex* m_minimalCountdownTrack = nullptr;
++  Box* m_minimalCountdownFill = nullptr;
++  Button* m_minimalCountdownCancel = nullptr;
++  Button* m_minimalCountdownNow = nullptr;
++  std::optional<MinimalCountdown> m_minimalCountdown;
++  Timer m_minimalCountdownTimer;
++  AnimationManager::Id m_minimalShakeAnimation = 0;
++  float m_minimalShakeOffset = 0.0F;
++  std::string m_minimalAvatarWanted;
++  std::string m_minimalAvatarShown;
+ };
+diff --git a/src/shell/lockscreen/lock_surface_minimal.cpp b/src/shell/lockscreen/lock_surface_minimal.cpp
+new file mode 100644
+index 0000000..4556fe5
+--- /dev/null
++++ b/src/shell/lockscreen/lock_surface_minimal.cpp
+@@ -0,0 +1,612 @@
++// macOS-like "minimal" lock screen layout (login box `layout = "minimal"`).
++//
++// The pill field is the regular password row restyled (no frame, translucent on_surface fill, centered text);
++// everything else lives here: avatar + user label above it, one status line below, round session buttons at
++// the bottom of the screen, and a full-screen countdown for actions with `countdown_seconds`.
++// Colours come only from palette roles.
++
++#include "shell/lockscreen/lock_surface.h"
++
++#include "i18n/i18n.h"
++#include "shell/lockscreen/lockscreen_minimal.h"
++#include "shell/lockscreen/lockscreen_session_actions.h"
++#include "shell/session/session_action_meta.h"
++#include "shell/session/session_action_runner.h"
++#include "ui/builders.h"
++#include "ui/controls/button.h"
++#include "ui/controls/glyph.h"
++#include "ui/controls/image.h"
++#include "ui/controls/label.h"
++#include "ui/palette.h"
++#include "ui/style.h"
++#include "wayland/wayland_connection.h"
++#include "wayland/wayland_seat.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <xkbcommon/xkbcommon-keysyms.h>
++
++namespace {
++
++  // Sizes are multiples of the shared style tokens so they follow the UI scale.
++  constexpr float kPillHeight = Style::controlHeightSm;
++  constexpr float kAvatarSize = Style::controlHeightSm * 2.0F;
++  constexpr float kRoundButtonSize = Style::controlHeight;
++  constexpr float kRoundButtonGlyph = Style::fontSizeTitle + 1.0F;
++  constexpr float kRoundButtonCell = Style::controlHeight * 2.5F;
++  constexpr float kShakeAmplitude = Style::spaceMd;
++  constexpr float kShakeDurationMs = 450.0F;
++  constexpr float kCountdownTitleSize = Style::fontSizeHeader * 1.5F;
++  constexpr float kCountdownTrackWidth = Style::controlHeight * 4.75F;
++  constexpr float kCountdownTrackHeight = 3.0F;
++  constexpr auto kCountdownTick = std::chrono::milliseconds(100);
++
++  // Translucent layers over the wallpaper, as alpha of on_surface (works in both themes).
++  constexpr float kPillAlpha = 0.16F;
++  constexpr float kButtonAlpha = 0.12F;
++  constexpr float kButtonHoverAlpha = 0.20F;
++  constexpr float kButtonPressedAlpha = 0.28F;
++  constexpr float kAvatarAlpha = 0.14F;
++  constexpr float kTrackAlpha = 0.14F;
++
++  Button::ButtonPalette quietPalette() {
++    const auto state = [](float alpha) {
++      return Button::ButtonStateColors{
++          .bg = colorSpecFromRole(ColorRole::OnSurface, alpha),
++          .border = colorSpecFromRole(ColorRole::OnSurface, 0.0F),
++          .label = colorSpecFromRole(ColorRole::OnSurface),
++      };
++    };
++    return Button::ButtonPalette{
++        .borderWidth = 0.0F,
++        .normal = state(kButtonAlpha),
++        .hover = state(kButtonHoverAlpha),
++        .pressed = state(kButtonPressedAlpha),
++        .disabled = state(kButtonAlpha * 0.5F),
++    };
++  }
++
++  bool isGenericAuthFailure(const std::string& status) {
++    return status == i18n::tr("lockscreen.authentication-failed") || status == i18n::tr("auth.pam.authentication-failed");
++  }
++
++  std::string actionLabel(const SessionPanelActionConfig& cfg) {
++    if (cfg.label.has_value() && !cfg.label->empty()) {
++      return *cfg.label;
++    }
++    if (const std::string_view key = lockscreen_minimal::buttonLabelKey(cfg.action); !key.empty()) {
++      return i18n::tr(key);
++    }
++    const std::string_view key =
++        cfg.action == "lock_and_suspend" ? session_action::labelKey("suspend") : session_action::labelKey(cfg.action);
++    return i18n::tr(key);
++  }
++
++} // namespace
++
++void LockSurface::buildMinimalScene() {
++  m_root.addChild(
++      ui::flex(
++          FlexDirection::Vertical,
++          {
++              .out = &m_minimalUserBlock,
++              .align = FlexAlign::Center,
++              .justify = FlexJustify::Start,
++              .gap = Style::spaceSm,
++              .widthPolicy = FlexSizePolicy::Content,
++              .heightPolicy = FlexSizePolicy::Content,
++              .visible = false,
++              .participatesInLayout = false,
++              .configure = [](Flex& flex) { flex.setZIndex(2); },
++          }
++      )
++  );
++  m_minimalUserBlock->addChild(
++      ui::flex(
++          FlexDirection::Vertical,
++          {
++              .out = &m_minimalAvatarCircle,
++              .align = FlexAlign::Center,
++              .justify = FlexJustify::Center,
++              .fill = colorSpecFromRole(ColorRole::OnSurface, kAvatarAlpha),
++              .radius = kAvatarSize * 0.5F,
++              .clipChildren = true,
++              .width = kAvatarSize,
++              .height = kAvatarSize,
++          }
++      )
++  );
++  m_minimalAvatarCircle->addChild(
++      ui::image({
++          .out = &m_minimalAvatarImage,
++          .fit = ImageFit::Cover,
++          .radius = kAvatarSize * 0.5F,
++          .width = kAvatarSize,
++          .height = kAvatarSize,
++          .visible = false,
++          .configure = [this](Image& image) { image.setAsyncReadyCallback([this] { requestUpdate(); }); },
++      })
++  );
++  m_minimalAvatarCircle->addChild(
++      ui::label({
++          .out = &m_minimalAvatarInitial,
++          .fontSize = kAvatarSize * 0.4F,
++          .fontWeight = FontWeight::Medium,
++          .color = colorSpecFromRole(ColorRole::OnSurface),
++          .maxLines = 1,
++          .textAlign = TextAlign::Center,
++      })
++  );
++  m_minimalUserBlock->addChild(
++      ui::label({
++          .out = &m_minimalUserLabel,
++          .fontSize = Style::fontSizeTitle,
++          .fontWeight = FontWeight::SemiBold,
++          .color = colorSpecFromRole(ColorRole::OnSurface),
++          .maxLines = 1,
++          .textAlign = TextAlign::Center,
++      })
++  );
++
++  m_root.addChild(
++      ui::label({
++          .out = &m_minimalLayoutHint,
++          .fontSize = Style::fontSizeMini,
++          .fontWeight = FontWeight::SemiBold,
++          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
++          .maxLines = 1,
++          .visible = false,
++          .participatesInLayout = false,
++          .configure = [](Label& label) { label.setZIndex(3); },
++      })
++  );
++  m_root.addChild(
++      ui::glyph({
++          .out = &m_minimalCapsGlyph,
++          .glyph = "caps-on",
++          .glyphSize = Style::fontSizeCaption,
++          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
++          .visible = false,
++          .participatesInLayout = false,
++          .configure = [](Glyph& glyph) { glyph.setZIndex(3); },
++      })
++  );
++  m_root.addChild(
++      ui::label({
++          .out = &m_minimalStatus,
++          .fontSize = Style::fontSizeCaption,
++          .fontWeight = FontWeight::Medium,
++          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
++          .maxLines = 1,
++          .textAlign = TextAlign::Center,
++          .visible = false,
++          .participatesInLayout = false,
++          .configure = [](Label& label) { label.setZIndex(2); },
++      })
++  );
++
++  m_root.addChild(
++      ui::flex(
++          FlexDirection::Horizontal,
++          {
++              .out = &m_minimalSessionRow,
++              .align = FlexAlign::Start,
++              .justify = FlexJustify::Center,
++              .gap = Style::spaceLg,
++              .widthPolicy = FlexSizePolicy::Content,
++              .heightPolicy = FlexSizePolicy::Content,
++              .visible = false,
++              .participatesInLayout = false,
++              .configure = [](Flex& flex) { flex.setZIndex(2); },
++          }
++      )
++  );
++
++  m_root.addChild(
++      ui::flex(
++          FlexDirection::Vertical,
++          {
++              .out = &m_minimalCountdownBlock,
++              .align = FlexAlign::Center,
++              .justify = FlexJustify::Start,
++              .gap = Style::spaceMd,
++              .widthPolicy = FlexSizePolicy::Content,
++              .heightPolicy = FlexSizePolicy::Content,
++              .visible = false,
++              .participatesInLayout = false,
++              .configure = [](Flex& flex) { flex.setZIndex(4); },
++          }
++      )
++  );
++  m_minimalCountdownBlock->addChild(
++      ui::label({
++          .out = &m_minimalCountdownTitle,
++          .fontSize = kCountdownTitleSize,
++          .fontWeight = FontWeight::Light,
++          .color = colorSpecFromRole(ColorRole::OnSurface),
++          .maxLines = 1,
++          .textAlign = TextAlign::Center,
++      })
++  );
++  m_minimalCountdownBlock->addChild(
++      ui::flex(
++          FlexDirection::Horizontal,
++          {
++              .out = &m_minimalCountdownTrack,
++              .align = FlexAlign::Stretch,
++              .justify = FlexJustify::Start,
++              .fill = colorSpecFromRole(ColorRole::OnSurface, kTrackAlpha),
++              .radius = kCountdownTrackHeight * 0.5F,
++              .clipChildren = true,
++              .width = kCountdownTrackWidth,
++              .height = kCountdownTrackHeight,
++          }
++      )
++  );
++  m_minimalCountdownTrack->addChild(
++      ui::box({
++          .out = &m_minimalCountdownFill,
++          .fill = colorSpecFromRole(ColorRole::OnSurface),
++          .radius = kCountdownTrackHeight * 0.5F,
++          .width = kCountdownTrackWidth,
++          .height = kCountdownTrackHeight,
++      })
++  );
++  Flex* buttons = nullptr;
++  m_minimalCountdownBlock->addChild(
++      ui::flex(
++          FlexDirection::Horizontal,
++          {
++              .out = &buttons,
++              .align = FlexAlign::Center,
++              .justify = FlexJustify::Center,
++              .gap = Style::spaceSm,
++              .widthPolicy = FlexSizePolicy::Content,
++              .heightPolicy = FlexSizePolicy::Content,
++          }
++      )
++  );
++  const auto pillButton = [this](Button** out, std::function<void()> onClick) {
++    return ui::button({
++        .out = out,
++        .text = "",
++        .fontSize = Style::fontSizeCaption,
++        .customPalette = quietPalette(),
++        .minHeight = kPillHeight * 0.9F,
++        .paddingV = Style::spaceXs,
++        .paddingH = Style::spaceLg,
++        .radius = kPillHeight * 0.45F,
++        .onClick = std::move(onClick),
++        .configure = [](Button& button) { button.setZIndex(4); },
++    });
++  };
++  buttons->addChild(pillButton(&m_minimalCountdownCancel, [this] { cancelMinimalCountdown(); }));
++  buttons->addChild(pillButton(&m_minimalCountdownNow, [this] { runMinimalCountdownNow(); }));
++}
++
++bool LockSurface::isMinimalLayout() const {
++  return isLoginBoxEnabled() && resolveLoginStyle().layout == lockscreen_login_box::LayoutMode::Minimal;
++}
++
++void LockSurface::hideMinimalScene() {
++  for (Node* node : std::initializer_list<Node*>{
++           m_minimalUserBlock, m_minimalLayoutHint, m_minimalCapsGlyph, m_minimalStatus, m_minimalSessionRow,
++           m_minimalCountdownBlock
++       }) {
++    if (node != nullptr) {
++      node->setVisible(false);
++    }
++  }
++}
++
++void LockSurface::rebuildMinimalSessionButtons() {
++  if (m_minimalSessionRow == nullptr) {
++    return;
++  }
++  const auto actions = resolveSessionActions();
++  std::vector<std::string> keys;
++  keys.reserve(actions.size());
++  for (const auto& action : actions) {
++    keys.push_back(
++        action.action + "|" + actionLabel(action) + "|" + action.glyph.value_or("") + "|"
++        + std::to_string(action.countdownSeconds)
++    );
++  }
++  if (keys == m_lastMinimalActionKeys && !m_minimalSessionRow->children().empty()) {
++    return;
++  }
++  m_lastMinimalActionKeys = std::move(keys);
++  while (!m_minimalSessionRow->children().empty()) {
++    m_minimalSessionRow->removeChild(m_minimalSessionRow->children().front().get());
++  }
++  m_minimalSessionButtons.clear();
++  if (m_sessionActions == nullptr) {
++    return;
++  }
++
++  for (const auto& cfg : actions) {
++    Flex* cell = nullptr;
++    auto cellNode = ui::flex(
++        FlexDirection::Vertical,
++        {
++            .out = &cell,
++            .align = FlexAlign::Center,
++            .justify = FlexJustify::Start,
++            .gap = Style::spaceSm,
++            .minWidth = kRoundButtonCell,
++            .widthPolicy = FlexSizePolicy::Content,
++            .heightPolicy = FlexSizePolicy::Content,
++        }
++    );
++    Button* button = nullptr;
++    cell->addChild(ui::button({
++        .out = &button,
++        .text = "",
++        .glyph = cfg.glyph.has_value() && !cfg.glyph->empty() ? *cfg.glyph : session_action::defaultGlyph(cfg.action),
++        .glyphSize = kRoundButtonGlyph,
++        .contentAlign = ButtonContentAlign::Center,
++        .customPalette = quietPalette(),
++        .minWidth = kRoundButtonSize,
++        .minHeight = kRoundButtonSize,
++        .maxWidth = kRoundButtonSize,
++        .maxHeight = kRoundButtonSize,
++        .padding = 0.0F,
++        .radius = kRoundButtonSize * 0.5F,
++        .onClick =
++            [this, cfg] {
++              if (cfg.countdownSeconds > 0.0) {
++                startMinimalCountdown(cfg);
++              } else if (m_sessionActions != nullptr) {
++                m_sessionActions->invoke(cfg);
++              }
++            },
++        .configure = [](Button& control) { control.setZIndex(3); },
++    }));
++    cell->addChild(ui::label({
++        .text = actionLabel(cfg),
++        .fontSize = Style::fontSizeCaption - 1.0F,
++        .fontWeight = FontWeight::Medium,
++        .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
++        .maxLines = 1,
++        .textAlign = TextAlign::Center,
++    }));
++    m_minimalSessionButtons.push_back(button);
++    m_minimalSessionRow->addChild(std::move(cellNode));
++  }
++}
++
++void LockSurface::updateMinimalCopy(const lockscreen_login_box::LoginBoxStyle& style) {
++  const bool show = m_locked && !m_blackout && style.layout == lockscreen_login_box::LayoutMode::Minimal
++      && isLoginBoxEnabled();
++  if (!show) {
++    hideMinimalScene();
++    return;
++  }
++
++  // Never show the default card's chrome in this layout.
++  if (m_layoutChip != nullptr) {
++    m_layoutChip->setVisible(false);
++  }
++  if (m_authPanel != nullptr) {
++    m_authPanel->setVisible(false);
++  }
++  m_passwordField->setPlaceholder(i18n::tr("lockscreen.enter-password"));
++
++  const std::string host = lockscreen_minimal::hostName();
++  const std::string label = lockscreen_minimal::formatUserLabel(
++      style.userLabel, m_user, host, lockscreen_minimal::fullNameForUser(m_user)
++  );
++  m_minimalUserLabel->setText(label);
++  m_minimalAvatarInitial->setText(lockscreen_minimal::initialOf(label));
++
++  const char* home = std::getenv("HOME");
++  const auto avatar = lockscreen_minimal::resolveAvatar(style.avatar, m_user, home != nullptr ? home : "");
++  m_minimalAvatarWanted = avatar.value_or("");
++
++  // Caps Lock replaces the layout label inside the field and gets the status line; errors win the line.
++  bool isError = false;
++  std::string status;
++  if (m_error) {
++    isError = true;
++    status = isGenericAuthFailure(m_status) ? i18n::tr("lockscreen.incorrect-password") : m_status;
++  } else if (m_capsLock && style.showCapsLock) {
++    status = i18n::tr("lockscreen.caps-lock-on");
++  } else if (style.showUnlockHint && (m_authenticating || !m_status.empty())) {
++    status = m_status;
++  }
++  m_minimalStatus->setText(status);
++  m_minimalStatus->setColor(colorSpecFromRole(ColorRole::OnSurfaceVariant));
++  (void)isError;
++
++  const bool countdown = m_minimalCountdown.has_value();
++  m_minimalCapsGlyph->setVisible(!countdown && m_capsLock && style.showCapsLock);
++  const bool showLayout =
++      !countdown && !(m_capsLock && style.showCapsLock) && style.showKeyboardLayout && m_hasMultipleLayouts;
++  m_minimalLayoutHint->setText(m_layoutLabel);
++  m_minimalLayoutHint->setVisible(showLayout && !m_layoutLabel.empty());
++  m_minimalStatus->setVisible(!countdown && !status.empty());
++
++  if (countdown) {
++    const auto& pending = *m_minimalCountdown;
++    const double elapsed = std::chrono::duration<double, std::milli>(
++                               std::chrono::steady_clock::now() - pending.startedAt
++    )
++                               .count();
++    const int seconds = lockscreen_minimal::secondsLeft(pending.totalMs - elapsed);
++    const std::string action = actionLabel(pending.action);
++    m_minimalCountdownTitle->setText(i18n::tr(
++        lockscreen_minimal::countdownTitleKey(pending.action.action), "seconds", std::to_string(std::max(1, seconds)),
++        "action", action
++    ));
++    m_minimalCountdownCancel->setText(i18n::tr("lockscreen.countdown.cancel"));
++    m_minimalCountdownNow->setText(i18n::tr(lockscreen_minimal::countdownNowKey(pending.action.action)));
++  }
++}
++
++void LockSurface::layoutMinimalScene(Renderer& renderer, float sw, float sh, const LayoutRect& pill) {
++  const bool countdown = m_minimalCountdown.has_value();
++
++  // Avatar: load once per path; fall back to the initial.
++  if (m_minimalAvatarWanted != m_minimalAvatarShown) {
++    m_minimalAvatarShown = m_minimalAvatarWanted;
++    if (m_minimalAvatarShown.empty() || !m_minimalAvatarImage->setSourceFile(renderer, m_minimalAvatarShown)) {
++      m_minimalAvatarImage->clear(renderer);
++    }
++  }
++  const bool hasImage = !m_minimalAvatarShown.empty() && m_minimalAvatarImage->hasImage();
++  m_minimalAvatarImage->setVisible(hasImage);
++  m_minimalAvatarInitial->setVisible(!hasImage);
++
++  // User block above the pill.
++  m_minimalUserBlock->setVisible(!countdown);
++  const LayoutSize userSize = m_minimalUserBlock->measure(renderer, LayoutConstraints::available(sw, sh));
++  const float userX = std::round(pill.x + (pill.width - userSize.width) * 0.5F);
++  const float userY = std::round(pill.y - Style::spaceMd - userSize.height);
++  m_minimalUserBlock->arrange(renderer, LayoutRect{userX, userY, userSize.width, userSize.height});
++
++  // Layout label / Caps glyph inside the pill on the right.
++  const float inset = Style::spaceMd;
++  if (m_minimalLayoutHint->visible()) {
++    const LayoutSize s = static_cast<Node*>(m_minimalLayoutHint)->measure(renderer, LayoutConstraints::unconstrained());
++    m_minimalLayoutHint->arrange(
++        renderer,
++        LayoutRect{pill.x + pill.width - inset - s.width, std::round(pill.y + (pill.height - s.height) * 0.5F),
++                   s.width, s.height}
++    );
++  }
++  if (m_minimalCapsGlyph->visible()) {
++    const LayoutSize s = static_cast<Node*>(m_minimalCapsGlyph)->measure(renderer, LayoutConstraints::unconstrained());
++    m_minimalCapsGlyph->arrange(
++        renderer,
++        LayoutRect{pill.x + pill.width - inset - s.width, std::round(pill.y + (pill.height - s.height) * 0.5F),
++                   s.width, s.height}
++    );
++  }
++
++  // Status line under the pill.
++  if (m_minimalStatus->visible()) {
++    m_minimalStatus->setMaxWidth(std::max(pill.width * 1.5F, 1.0F));
++    const LayoutSize s = static_cast<Node*>(m_minimalStatus)->measure(renderer, LayoutConstraints::available(pill.width * 1.5F, sh));
++    m_minimalStatus->arrange(
++        renderer,
++        LayoutRect{std::round(pill.x + (pill.width - s.width) * 0.5F), pill.y + pill.height + Style::spaceSm, s.width,
++                   s.height}
++    );
++  }
++
++  // Session buttons: bottom centre of the screen.
++  rebuildMinimalSessionButtons();
++  const bool showButtons = !countdown && !m_minimalSessionButtons.empty() && resolveLoginStyle().showSessionButtons;
++  m_minimalSessionRow->setVisible(showButtons);
++  if (showButtons) {
++    const LayoutSize s = m_minimalSessionRow->measure(renderer, LayoutConstraints::available(sw, sh));
++    const float bottom = std::max(Style::spaceLg * 2.0F, std::round(sh * 0.04F));
++    m_minimalSessionRow->arrange(
++        renderer, LayoutRect{std::round((sw - s.width) * 0.5F), sh - bottom - s.height, s.width, s.height}
++    );
++  }
++
++  // Countdown: where the avatar and the field were.
++  m_minimalCountdownBlock->setVisible(countdown);
++  if (countdown) {
++    const auto& pending = *m_minimalCountdown;
++    const double elapsed =
++        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pending.startedAt).count();
++    const float left = pending.totalMs > 0.0
++        ? static_cast<float>(std::clamp(1.0 - elapsed / pending.totalMs, 0.0, 1.0))
++        : 0.0F;
++    m_minimalCountdownFill->setSize(kCountdownTrackWidth * left, kCountdownTrackHeight);
++    const LayoutSize s = m_minimalCountdownBlock->measure(renderer, LayoutConstraints::available(sw, sh));
++    const float centerY = (userY + pill.y + pill.height) * 0.5F;
++    m_minimalCountdownBlock->arrange(
++        renderer,
++        LayoutRect{std::round((sw - s.width) * 0.5F), std::round(centerY - s.height * 0.5F), s.width, s.height}
++    );
++  }
++}
++
++void LockSurface::startMinimalShake() {
++  if (const auto animation = std::exchange(m_minimalShakeAnimation, 0); animation != 0) {
++    m_animations.cancel(animation);
++  }
++  m_minimalShakeAnimation = m_animations.animate(
++      0.0F, 1.0F, kShakeDurationMs, Easing::Linear,
++      [this](float progress) {
++        m_minimalShakeOffset = lockscreen_minimal::shakeOffset(progress, kShakeAmplitude);
++        requestLayout();
++      },
++      [this] {
++        m_minimalShakeAnimation = 0;
++        m_minimalShakeOffset = 0.0F;
++        requestLayout();
++      },
++      &m_root
++  );
++}
++
++void LockSurface::startMinimalCountdown(const SessionPanelActionConfig& action) {
++  m_minimalCountdown = MinimalCountdown{
++      .action = action,
++      .totalMs = action.countdownSeconds * 1000.0,
++      .startedAt = std::chrono::steady_clock::now(),
++  };
++  m_inputDispatcher.setFocus(nullptr);
++  m_minimalCountdownTimer.startRepeating(kCountdownTick, [this] { tickMinimalCountdown(); });
++  requestUpdate();
++}
++
++void LockSurface::tickMinimalCountdown() {
++  if (!m_minimalCountdown.has_value()) {
++    m_minimalCountdownTimer.stop();
++    return;
++  }
++  const double elapsed = std::chrono::duration<double, std::milli>(
++                             std::chrono::steady_clock::now() - m_minimalCountdown->startedAt
++  )
++                             .count();
++  if (elapsed >= m_minimalCountdown->totalMs) {
++    runMinimalCountdownNow();
++    return;
++  }
++  requestUpdate();
++}
++
++void LockSurface::cancelMinimalCountdown() {
++  if (!m_minimalCountdown.has_value()) {
++    return;
++  }
++  m_minimalCountdown.reset();
++  m_minimalCountdownTimer.stop();
++  focusPasswordField();
++  requestUpdate();
++}
++
++void LockSurface::runMinimalCountdownNow() {
++  if (!m_minimalCountdown.has_value()) {
++    return;
++  }
++  const SessionPanelActionConfig action = m_minimalCountdown->action;
++  m_minimalCountdown.reset();
++  m_minimalCountdownTimer.stop();
++  requestUpdate();
++  if (m_sessionActions != nullptr) {
++    m_sessionActions->invoke(action);
++  }
++}
++
++bool LockSurface::handleMinimalCountdownKey(const KeyboardEvent& event) {
++  if (!m_minimalCountdown.has_value()) {
++    return false;
++  }
++  if (event.pressed) {
++    m_connection.stopKeyRepeat();
++    if (event.sym == XKB_KEY_Escape) {
++      cancelMinimalCountdown();
++    } else if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
++      runMinimalCountdownNow();
++    }
++  }
++  // Swallow everything while counting down: the password field is hidden.
++  return true;
++}
+diff --git a/src/shell/lockscreen/lockscreen_login_box.cpp b/src/shell/lockscreen/lockscreen_login_box.cpp
+index 0d7ef0c..8a9ee8f 100644
+--- a/src/shell/lockscreen/lockscreen_login_box.cpp
++++ b/src/shell/lockscreen/lockscreen_login_box.cpp
+@@ -98,6 +98,9 @@ namespace lockscreen_login_box {
+     if (layout == kLayoutCompact) {
+       return LayoutMode::Compact;
+     }
++    if (layout == kLayoutMinimal) {
++      return LayoutMode::Minimal;
++    }
+     return LayoutMode::Regular;
+   }
+ 
+@@ -130,6 +133,9 @@ namespace lockscreen_login_box {
+   }
+ 
+   float minPanelWidth(LayoutMode layout) {
++    if (layout == LayoutMode::Minimal) {
++      return kMinimalMinPanelWidth;
++    }
+     return layout == LayoutMode::Regular ? kRegularMinPanelWidth : kCompactMinPanelWidth;
+   }
+ 
+@@ -173,6 +179,9 @@ namespace lockscreen_login_box {
+ 
+   float minPanelHeight(LayoutMode layout, bool showSessionButtons, bool showInfoExtras) {
+     const float pad = Style::spaceLg * 2.0F;
++    if (layout == LayoutMode::Minimal) {
++      return Style::controlHeightSm;
++    }
+     if (layout != LayoutMode::Regular) {
+       return pad + Style::controlHeight;
+     }
+@@ -196,7 +205,9 @@ namespace lockscreen_login_box {
+   }
+ 
+   float defaultPanelWidth(float screenWidth, LayoutMode layout) {
+-    const float widthCap = layout == LayoutMode::Regular ? kRegularDefaultWidthCap : kCompactDefaultWidthCap;
++    const float widthCap = layout == LayoutMode::Regular
++        ? kRegularDefaultWidthCap
++        : (layout == LayoutMode::Minimal ? kMinimalDefaultWidthCap : kCompactDefaultWidthCap);
+     return std::min(screenWidth - Style::spaceLg * 2.0F, widthCap);
+   }
+ 
+@@ -246,7 +257,10 @@ namespace lockscreen_login_box {
+     float width = defaultPanelWidth(screenWidth, layout);
+     float height = defaultPanelHeight(layout, showSessionButtons, showInfoExtras);
+     const float panelX = std::round((screenWidth - width) * 0.5F);
+-    const float panelY = std::max(Style::spaceLg, screenHeight - height - 84.0F);
++    // Minimal: the field sits in the lower third, leaving the bottom edge to the round session buttons.
++    const float panelY = layout == LayoutMode::Minimal
++        ? std::round(screenHeight * 0.72F - height * 0.5F)
++        : std::max(Style::spaceLg, screenHeight - height - 84.0F);
+     cx = panelX + width * 0.5F;
+     cy = panelY + height * 0.5F;
+   }
+@@ -287,6 +301,8 @@ namespace lockscreen_login_box {
+     style.showMediaControls = readBool(settings, kShowMediaControlsKey, style.showMediaControls);
+     style.showWeather = readBool(settings, kShowWeatherKey, style.showWeather);
+     style.showUnlockHint = readBool(settings, kShowUnlockHintKey, style.showUnlockHint);
++    style.userLabel = readString(settings, kUserLabelKey, style.userLabel);
++    style.avatar = readString(settings, kAvatarKey, style.avatar);
+     return style;
+   }
+ 
+@@ -320,7 +336,7 @@ namespace lockscreen_login_box {
+       settings.insert_or_assign(std::string(kLayoutKey), std::string(kLayoutRegular));
+     } else {
+       const std::string layout = readString(settings, kLayoutKey, kLayoutRegular);
+-      if (layout != kLayoutCompact && layout != kLayoutRegular) {
++      if (layout != kLayoutCompact && layout != kLayoutRegular && layout != kLayoutMinimal) {
+         settings.insert_or_assign(std::string(kLayoutKey), std::string(kLayoutRegular));
+       }
+     }
+diff --git a/src/shell/lockscreen/lockscreen_login_box.h b/src/shell/lockscreen/lockscreen_login_box.h
+index 226ce32..1b23522 100644
+--- a/src/shell/lockscreen/lockscreen_login_box.h
++++ b/src/shell/lockscreen/lockscreen_login_box.h
+@@ -24,6 +24,11 @@ namespace lockscreen_login_box {
+   constexpr std::string_view kLayoutKey = "layout";
+   constexpr std::string_view kLayoutCompact = "compact";
+   constexpr std::string_view kLayoutRegular = "regular";
++  // macOS-like: avatar + user label above a borderless pill field, status line below, round session
++  // buttons at the bottom of the screen, full-screen countdown for actions with countdown_seconds.
++  constexpr std::string_view kLayoutMinimal = "minimal";
++  constexpr std::string_view kUserLabelKey = "user_label";
++  constexpr std::string_view kAvatarKey = "avatar";
+   constexpr std::string_view kShowSessionButtonsKey = "show_session_buttons";
+   constexpr std::string_view kShowMediaKey = "show_media";
+   constexpr std::string_view kShowMediaControlsKey = "show_media_controls";
+@@ -40,6 +45,7 @@ namespace lockscreen_login_box {
+   enum class LayoutMode : std::uint8_t {
+     Compact,
+     Regular,
++    Minimal,
+   };
+ 
+   struct LoginBoxStyle {
+@@ -59,6 +65,10 @@ namespace lockscreen_login_box {
+     bool showMediaControls = true;
+     bool showWeather = true;
+     bool showUnlockHint = true;
++    // Minimal layout only. Placeholders: {user}, {host}, {name} (GECOS full name, falls back to {user}).
++    std::string userLabel = "{name}";
++    // Minimal layout only. Empty = ~/.face.icon, ~/.face, AccountsService icon; else the first letter.
++    std::string avatar;
+   };
+ 
+   // Regular info row media/weather visibility (both may be off).
+@@ -78,6 +88,8 @@ namespace lockscreen_login_box {
+   LayoutMode resolveLayout(std::string_view layout);
+ 
+   constexpr float kCompactDefaultWidthCap = 400.0F;
++  constexpr float kMinimalDefaultWidthCap = 240.0F;
++  constexpr float kMinimalMinPanelWidth = 180.0F;
+   constexpr float kRegularDefaultWidthCap = 810.0F;
+   constexpr float kCompactMinPanelWidth = 240.0F;
+   // Min width for media + weather; forecast needs more.
+diff --git a/src/shell/lockscreen/lockscreen_minimal.cpp b/src/shell/lockscreen/lockscreen_minimal.cpp
+new file mode 100644
+index 0000000..2b73ab2
+--- /dev/null
++++ b/src/shell/lockscreen/lockscreen_minimal.cpp
+@@ -0,0 +1,178 @@
++#include "shell/lockscreen/lockscreen_minimal.h"
++
++#include <algorithm>
++#include <cmath>
++#include <numbers>
++#include <pwd.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++namespace lockscreen_minimal {
++
++  namespace {
++
++    void replaceAll(std::string& text, std::string_view from, std::string_view to) {
++      if (from.empty()) {
++        return;
++      }
++      std::size_t pos = 0;
++      while ((pos = text.find(from, pos)) != std::string::npos) {
++        text.replace(pos, from.size(), to);
++        pos += to.size();
++      }
++    }
++
++    std::string trim(std::string_view text) {
++      const auto begin = text.find_first_not_of(" \t");
++      if (begin == std::string_view::npos) {
++        return {};
++      }
++      const auto end = text.find_last_not_of(" \t");
++      return std::string(text.substr(begin, end - begin + 1));
++    }
++
++    bool isRegularFile(const std::string& path) {
++      struct stat st {};
++      return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
++    }
++
++  } // namespace
++
++  std::string formatUserLabel(std::string_view tmpl, std::string_view user, std::string_view host,
++                              std::string_view fullName) {
++    std::string out(tmpl.empty() ? std::string_view("{name}") : tmpl);
++    replaceAll(out, "{name}", fullName.empty() ? user : fullName);
++    replaceAll(out, "{user}", user);
++    replaceAll(out, "{host}", host);
++    std::string trimmed = trim(out);
++    return trimmed.empty() ? std::string(user) : trimmed;
++  }
++
++  std::string fullNameForUser(std::string_view user) {
++    if (user.empty()) {
++      return {};
++    }
++    const std::string name(user);
++    const passwd* pw = ::getpwnam(name.c_str());
++    if (pw == nullptr || pw->pw_gecos == nullptr) {
++      return {};
++    }
++    const std::string_view gecos(pw->pw_gecos);
++    return trim(gecos.substr(0, gecos.find(',')));
++  }
++
++  std::string hostName() {
++    char buffer[256] = {};
++    if (::gethostname(buffer, sizeof(buffer) - 1) != 0) {
++      return {};
++    }
++    const std::string_view host(buffer);
++    return std::string(host.substr(0, host.find('.')));
++  }
++
++  std::string initialOf(std::string_view label) {
++    const std::string text = trim(label);
++    if (text.empty()) {
++      return {};
++    }
++    const auto lead = static_cast<unsigned char>(text[0]);
++    std::size_t length = 1;
++    if (lead >= 0xF0) {
++      length = 4;
++    } else if (lead >= 0xE0) {
++      length = 3;
++    } else if (lead >= 0xC0) {
++      length = 2;
++    }
++    std::string out = text.substr(0, std::min(length, text.size()));
++    if (length == 1 && out[0] >= 'a' && out[0] <= 'z') {
++      out[0] = static_cast<char>(out[0] - 'a' + 'A');
++    }
++    return out;
++  }
++
++  std::vector<std::string> avatarCandidates(std::string_view configured, std::string_view user, std::string_view home) {
++    std::vector<std::string> out;
++    const std::string chosen = trim(configured);
++    if (!chosen.empty()) {
++      if (chosen.starts_with("~/") && !home.empty()) {
++        out.push_back(std::string(home) + chosen.substr(1));
++      } else {
++        out.push_back(chosen);
++      }
++      return out;
++    }
++    if (!home.empty()) {
++      out.push_back(std::string(home) + "/.face.icon");
++      out.push_back(std::string(home) + "/.face");
++    }
++    if (!user.empty()) {
++      out.push_back("/var/lib/AccountsService/icons/" + std::string(user));
++    }
++    return out;
++  }
++
++  std::optional<std::string> resolveAvatar(std::string_view configured, std::string_view user, std::string_view home) {
++    for (const auto& path : avatarCandidates(configured, user, home)) {
++      if (isRegularFile(path)) {
++        return path;
++      }
++    }
++    return std::nullopt;
++  }
++
++  float shakeOffset(float progress, float amplitude) {
++    if (progress <= 0.0F || progress >= 1.0F) {
++      return 0.0F;
++    }
++    const float swing = std::sin(progress * std::numbers::pi_v<float> * 6.0F);
++    return amplitude * swing * (1.0F - progress);
++  }
++
++  int secondsLeft(double remainingMs) {
++    if (remainingMs <= 0.0) {
++      return 0;
++    }
++    return std::max(1, static_cast<int>(std::ceil(remainingMs / 1000.0)));
++  }
++
++  std::string_view countdownTitleKey(std::string_view action) {
++    if (action == "reboot" || action == "reboot_uefi") {
++      return "lockscreen.countdown.reboot";
++    }
++    if (action == "shutdown") {
++      return "lockscreen.countdown.shutdown";
++    }
++    if (action == "logout") {
++      return "lockscreen.countdown.logout";
++    }
++    if (action == "suspend" || action == "lock_and_suspend") {
++      return "lockscreen.countdown.suspend";
++    }
++    return "lockscreen.countdown.action";
++  }
++
++  std::string_view countdownNowKey(std::string_view action) {
++    if (action == "reboot" || action == "reboot_uefi") {
++      return "lockscreen.countdown.reboot-now";
++    }
++    if (action == "shutdown") {
++      return "lockscreen.countdown.shutdown-now";
++    }
++    return "lockscreen.countdown.run-now";
++  }
++
++  std::string_view buttonLabelKey(std::string_view action) {
++    if (action == "suspend" || action == "lock_and_suspend") {
++      return "lockscreen.actions.sleep";
++    }
++    if (action == "reboot") {
++      return "lockscreen.actions.restart";
++    }
++    if (action == "shutdown") {
++      return "lockscreen.actions.shut-down";
++    }
++    return {};
++  }
++
++} // namespace lockscreen_minimal
+diff --git a/src/shell/lockscreen/lockscreen_minimal.h b/src/shell/lockscreen/lockscreen_minimal.h
+new file mode 100644
+index 0000000..c7b2dc9
+--- /dev/null
++++ b/src/shell/lockscreen/lockscreen_minimal.h
+@@ -0,0 +1,46 @@
++#pragma once
++
++// Pure helpers for the macOS-like "minimal" lock screen layout (login box `layout = "minimal"`).
++// Kept free of scene/render types so they can be unit-tested.
++
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace lockscreen_minimal {
++
++  // Expands {user}, {host} and {name} in `tmpl`. An empty full name falls back to the user name;
++  // an empty result falls back to the user name as well.
++  std::string formatUserLabel(std::string_view tmpl, std::string_view user, std::string_view host,
++                              std::string_view fullName);
++
++  // GECOS full name (first comma-separated field) for `user`, empty when unknown.
++  std::string fullNameForUser(std::string_view user);
++
++  // Short host name (up to the first dot), empty on failure.
++  std::string hostName();
++
++  // First user-perceived letter of `label` (one UTF-8 code point), ASCII upper-cased. Empty for empty input.
++  std::string initialOf(std::string_view label);
++
++  // Avatar candidates in lookup order. `configured` (tilde-expanded) wins when non-empty.
++  std::vector<std::string> avatarCandidates(std::string_view configured, std::string_view user, std::string_view home);
++
++  // First existing regular file among the candidates.
++  std::optional<std::string> resolveAvatar(std::string_view configured, std::string_view user, std::string_view home);
++
++  // Horizontal offset for the "wrong password" shake at progress 0..1 (damped sine, 3 swings).
++  float shakeOffset(float progress, float amplitude);
++
++  // Whole seconds left, rounded up, never below 1 while time remains; 0 when done.
++  int secondsLeft(double remainingMs);
++
++  // Translation keys for the countdown screen of a session action ("reboot", "shutdown", …).
++  std::string_view countdownTitleKey(std::string_view action);
++  std::string_view countdownNowKey(std::string_view action);
++
++  // Translation key for a lock screen button label; empty = use the session menu label.
++  std::string_view buttonLabelKey(std::string_view action);
++
++} // namespace lockscreen_minimal
+diff --git a/src/shell/lockscreen/lockscreen_session_actions.cpp b/src/shell/lockscreen/lockscreen_session_actions.cpp
+index dca85ee..c756e2f 100644
+--- a/src/shell/lockscreen/lockscreen_session_actions.cpp
++++ b/src/shell/lockscreen/lockscreen_session_actions.cpp
+@@ -19,7 +19,7 @@ namespace {
+     out.reserve(actions.size());
+ 
+     for (const auto& row : actions) {
+-      if (!row.enabled || !session_action::isKnown(row.action) || row.action == "lock") {
++      if (!row.enabled || !row.showOnLockscreen || !session_action::isKnown(row.action) || row.action == "lock") {
+         continue;
+       }
+       if (row.action == "command" && (!row.command.has_value() || StringUtils::trim(*row.command).empty())) {
+diff --git a/tests/lockscreen_minimal_test.cpp b/tests/lockscreen_minimal_test.cpp
+new file mode 100644
+index 0000000..b7bfafb
+--- /dev/null
++++ b/tests/lockscreen_minimal_test.cpp
+@@ -0,0 +1,64 @@
++#include "shell/lockscreen/lockscreen_minimal.h"
++#include "tests/test_check.h"
++
++#include <cmath>
++
++using namespace lockscreen_minimal;
++
++int main() {
++  // User label placeholders.
++  TEST_CHECK(formatUserLabel("{user}@{host}", "loom", "segfault", "") == "loom@segfault");
++  TEST_CHECK(formatUserLabel("{name}", "loom", "segfault", "Semyon") == "Semyon");
++  TEST_CHECK(formatUserLabel("{name}", "loom", "segfault", "") == "loom");
++  TEST_CHECK(formatUserLabel("", "loom", "segfault", "") == "loom");
++  TEST_CHECK(formatUserLabel("  ", "loom", "segfault", "") == "loom");
++  TEST_CHECK(formatUserLabel("{host}", "loom", "", "") == "loom");
++  TEST_CHECK(formatUserLabel("{user} {user}", "a", "h", "") == "a a");
++
++  // Initials: one code point, ASCII upper-cased.
++  TEST_CHECK(initialOf("loom@segfault") == "L");
++  TEST_CHECK(initialOf("  semyon") == "S");
++  TEST_CHECK(initialOf("Сёма") == "С");
++  TEST_CHECK(initialOf("") == "");
++
++  // Avatar lookup order.
++  {
++    const auto list = avatarCandidates("", "loom", "/home/loom");
++    TEST_CHECK(list.size() == 3);
++    TEST_CHECK(list[0] == "/home/loom/.face.icon");
++    TEST_CHECK(list[1] == "/home/loom/.face");
++    TEST_CHECK(list[2] == "/var/lib/AccountsService/icons/loom");
++  }
++  {
++    const auto list = avatarCandidates("~/Pictures/me.png", "loom", "/home/loom");
++    TEST_CHECK(list.size() == 1);
++    TEST_CHECK(list[0] == "/home/loom/Pictures/me.png");
++  }
++  TEST_CHECK(!resolveAvatar("/nonexistent/avatar.png", "loom", "/home/loom").has_value());
++
++  // Shake settles at both ends and stays within the amplitude.
++  TEST_CHECK(shakeOffset(0.0F, 10.0F) == 0.0F);
++  TEST_CHECK(shakeOffset(1.0F, 10.0F) == 0.0F);
++  for (int i = 1; i < 100; ++i) {
++    TEST_CHECK(std::fabs(shakeOffset(static_cast<float>(i) / 100.0F, 10.0F)) <= 10.0F);
++  }
++
++  // Countdown seconds round up and never show 0 while time remains.
++  TEST_CHECK(secondsLeft(10'000.0) == 10);
++  TEST_CHECK(secondsLeft(9'001.0) == 10);
++  TEST_CHECK(secondsLeft(9'000.0) == 9);
++  TEST_CHECK(secondsLeft(1.0) == 1);
++  TEST_CHECK(secondsLeft(0.0) == 0);
++  TEST_CHECK(secondsLeft(-5.0) == 0);
++
++  // Translation keys.
++  TEST_CHECK(countdownTitleKey("shutdown") == "lockscreen.countdown.shutdown");
++  TEST_CHECK(countdownTitleKey("reboot") == "lockscreen.countdown.reboot");
++  TEST_CHECK(countdownTitleKey("command") == "lockscreen.countdown.action");
++  TEST_CHECK(countdownNowKey("shutdown") == "lockscreen.countdown.shutdown-now");
++  TEST_CHECK(countdownNowKey("logout") == "lockscreen.countdown.run-now");
++  TEST_CHECK(buttonLabelKey("lock_and_suspend") == "lockscreen.actions.sleep");
++  TEST_CHECK(buttonLabelKey("logout").empty());
++
++  return 0;
++}
