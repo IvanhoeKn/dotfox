@@ -9,7 +9,7 @@ set -eu
 url() {   # $1 — имя записи, $2 — заметка
 	bad=$(printf '%s\n' "$2" | grep -v '^[[:space:]]*$' | grep -v '^[[:space:]]*management_url[[:space:]]*:' || true)
 	if [ -n "$bad" ]; then
-		key=$(printf '%s\n' "$bad" | head -n 1 | sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_-]*\)[[:space:]]*:.*/\1/p')
+		key=$(printf '%s\n' "$bad" | head -n 1 | sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_-]*\)[[:space:]]*:\([^/].*\)\{0,1\}$/\1/p')
 		if [ -n "$key" ]; then
 			echo "netbird: запись $1: незнакомый ключ «$key» (нужен ровно «management_url»)" >&2
 		else
