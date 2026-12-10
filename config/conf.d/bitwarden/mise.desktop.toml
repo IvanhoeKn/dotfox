@@ -1,0 +1,78 @@
+# Bitwarden — приложение и CLI `bw` на тест вместо 1Password (docs/backlog.md п. 61; модуль 1password/
+# остаётся, пока менеджер не выбран). Исследование: ~/yt-notes/research/passwords/README.md.
+#
+# Откуда: у Bitwarden НЕТ APT-репозитория. Официальные форматы для Linux (bitwarden.com/help/
+# desktop-app-feature-support, 2026-12-10): AppImage, Snap, Flatpak, .deb, .rpm. Snap/Flatpak не
+# используем (docs/plan.md), AppImage без интеграции в систему → .deb из GitHub-релиза по sha256.
+# Он сам не обновляется: версию и sha256 ведёт setup.sh (хук ниже), там же CLI.
+#
+# Что даёт .deb на Linux по той же таблице: разблокировка системным паролем (polkit), разблокировка
+# расширения браузера через приложение, автозапуск, интеграция с системой. Нет: автообновления.
+#
+# Удалить: убрать файл → `sudo apt remove bitwarden` + `sudo rm -f /usr/local/bin/bw
+# /usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy` (+ ~/.config/Bitwarden — вход и кеш
+# приложения, ~/.config/"Bitwarden CLI" — вход CLI). apt-пакеты mise сам не удаляет.
+
+[bootstrap.packages]
+# Depends .deb 2026.11.0: libnotify4, libxtst6, libnss3, libxss1 — apt доставит сам при установке
+# файла; перечислены явно, чтобы `make check` показывал их заранее.
+"apt:libnotify4" = "latest"
+"apt:libxtst6" = "latest"
+"apt:libnss3" = "latest"
+"apt:libxss1" = "latest"
+# Recommends libappindicator3-1 (значок в трее Noctalia): в trixie его даёт libayatana-appindicator3-1.
+"apt:libayatana-appindicator3-1" = "latest"
+# «Secure Storage requires libsecret» (desktop-app-feature-support): токены входа и ключ разблокировки
+# приложение кладёт в Secret Service через libsecret. Самого Secret Service (gnome-keyring и т. п.) тут
+# НЕТ — тот же ❓, что у claude-desktop/. По исходникам (os-biometrics-linux.service.ts:
+# supportsBiometrics → oo7::Keyring::new) без него «Unlock with system authentication», скорее всего, не
+# появится — проверить на машине.
+"apt:libsecret-1-0" = "latest"
+"apt:unzip" = "latest"   # распаковать архив CLI
+
+# Разблокировка системным паролем: приложение спрашивает polkit о действии com.bitwarden.Bitwarden.unlock.
+# Без политики оно предлагает поставить её само одной командой pkexec `… && chcon …` (метка SELinux);
+# в Debian без SELinux chcon, скорее всего, вернёт ошибку (от пользователя — rc=1, проверено 2026-12-10),
+# и настройка будет выглядеть проваленной. Кладём политику сами — байт в байт
+# apps/desktop/resources/com.bitwarden.desktop.policy из тега desktop-v2026.11.0 (sha256 e0e0be0c…177577,
+# тот же файл велит ставить bitwarden.com/help/biometrics для Flatpak). Окно пароля рисует polkit-агент
+# Noctalia; нужен ещё Secret Service (см. выше).
+[bootstrap.files."/usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy"]
+content = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+
+<policyconfig>
+    <action id="com.bitwarden.Bitwarden.unlock">
+      <description>Unlock Bitwarden</description>
+      <message>Authenticate to unlock Bitwarden</message>
+      <defaults>
+        <allow_any>no</allow_any>
+        <allow_inactive>no</allow_inactive>
+        <allow_active>auth_self</allow_active>
+      </defaults>
+    </action>
+</policyconfig>
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+
+# Приложение + CLI `bw` (идемпотентно, по sha256, без отката обновлённого руками).
+# ~/.config/mise — симлинк на config/ репо (Makefile, --config-dir config).
+[bootstrap.hooks.post-packages]
+description = "bitwarden: .deb приложения и CLI bw с GitHub (sha256), только если нет или старее"
+run = 'sh "$HOME/.config/mise/conf.d/bitwarden/setup.sh"'
+
+# Пункт лаунчера с Wayland вместо X11 (почему — в самом файле). Перекрывает системный по имени.
+[dotfiles]
+"~/.local/share/applications/bitwarden.desktop" = "bitwarden.desktop"
+
+# Не включено (решить после теста):
+#   • SSH-агент Bitwarden (Settings → App settings → Enable SSH agent) и
+#     SSH_AUTH_SOCK=~/.bitwarden-ssh-agent.sock — сейчас агент у 1Password, два сразу не нужны.
+#   • Всплывающий поиск по Super+\: официальный плагин Noctalia `noctalia/bitwarden` (лаунчер /bw, работает
+#     через `bw serve` на 127.0.0.1:8087) + wtype для автонабора. Бинд Mod+Backslash сейчас занят
+#     1Password Quick Access (niri/config.kdl). Плюсы/минусы — в исследовании.
+#   • MCP-сервер Bitwarden (@bitwarden/mcp-server) — не ставим: даёт агенту чтение и запись всего сейфа.

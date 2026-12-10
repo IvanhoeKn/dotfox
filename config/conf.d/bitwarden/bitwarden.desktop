@@ -1,0 +1,15 @@
+[Desktop Entry]
+# dotfiles (config/conf.d/bitwarden): копия /usr/share/applications/bitwarden.desktop из .deb 2026.11.0,
+# отличие одно — DISPLAY_MODE=WAYLAND. Обёртка /opt/Bitwarden/bitwarden при заданных и DISPLAY
+# (xwayland-satellite), и WAYLAND_DISPLAY выбирает X11 — из-за бага Electron 39 под Wayland (PM-31080).
+# Под niri с дробным масштабом X11-окно размыто. Если на машине окно падает — удалить этот файл.
+Name=Bitwarden
+Exec=env DISPLAY_MODE=WAYLAND /opt/Bitwarden/bitwarden %U
+Terminal=false
+Type=Application
+Icon=bitwarden
+StartupWMClass=bitwarden
+GenericName=Password Manager
+Comment=A secure and free password manager for all of your devices.
+MimeType=x-scheme-handler/bitwarden;
+Categories=Utility;
