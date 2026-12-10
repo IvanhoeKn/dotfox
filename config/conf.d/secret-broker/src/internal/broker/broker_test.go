@@ -1,0 +1,361 @@
+package broker
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"dotfox.dev/secret-broker/internal/audit"
+	"dotfox.dev/secret-broker/internal/backend"
+	"dotfox.dev/secret-broker/internal/proto"
+)
+
+// Значения в тестах сравниваем по HMAC — как и в e2e: само значение нигде не печатается.
+func mac(v string) string {
+	m := hmac.New(sha256.New, []byte("test"))
+	m.Write([]byte(v))
+	return string(m.Sum(nil))
+}
+
+type fakeBackend struct {
+	state string
+	vals  map[string]string
+}
+
+func (f *fakeBackend) Name() string { return "Bitwarden" }
+func (f *fakeBackend) Status(context.Context) backend.Status {
+	return backend.Status{Name: "Bitwarden", State: f.state}
+}
+func (f *fakeBackend) Get(_ context.Context, target, field string) (string, error) {
+	if f.state != "unlocked" {
+		return "", backend.ErrLocked
+	}
+	if field == "totp" && f.vals["premium"] == "" {
+		return "", backend.ErrPremium
+	}
+	v, ok := f.vals[target+"/"+field]
+	if !ok {
+		return "", backend.ErrNotFound
+	}
+	return v, nil
+}
+
+// fakeUI запоминает, что показывали, и сразу «нажимает» заданную кнопку.
+type fakeUI struct {
+	mu     sync.Mutex
+	shown  []string
+	closed int
+	answer func(id string)
+}
+
+func (u *fakeUI) Show(id string) error {
+	u.mu.Lock()
+	u.shown = append(u.shown, id)
+	a := u.answer
+	u.mu.Unlock()
+	if a != nil {
+		go a(id)
+	}
+	return nil
+}
+func (u *fakeUI) Close() { u.mu.Lock(); u.closed++; u.mu.Unlock() }
+func (u *fakeUI) count() (int, int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return len(u.shown), u.closed
+}
+
+const pol = `
+[defaults]
+action = "ask"
+grant_ttl = "15m"
+timeout = "%TIMEOUT%"
+
+[[requesters]]
+name = "test-agent"
+title = "Test agent"
+kind = "agent"
+exe = ["%EXE%"]
+
+[[rules]]
+requesters = ["*"]
+items = ["label:never-agents"]
+action = "deny"
+
+[[rules]]
+requesters = ["*"]
+items = ["sb-selftest"]
+action = "allow"
+allow_stdout = true
+`
+
+const items = `
+[items.mihomo-api]
+ref = "bw://mihomo-api"
+fields = ["password"]
+
+[items.keycloak-corp]
+ref = "bw://keycloak-corp"
+fields = ["username", "password", "totp"]
+
+[items.bank]
+ref = "bw://bank"
+labels = ["never-agents"]
+
+[items.sb-selftest]
+ref = "selftest://"
+`
+
+type env struct {
+	srv  *Server
+	ui   *fakeUI
+	bw   *fakeBackend
+	sock string
+	dir  string
+}
+
+func setup(t *testing.T, timeout string) *env {
+	t.Helper()
+	dir := t.TempDir()
+	exe, _ := os.Executable()
+	// клиент в тестах — сам тестовый бинарник (он и есть «sb»), а «агент» — его родитель (go test)
+	parent, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", os.Getppid()))
+	p := strings.NewReplacer("%EXE%", parent, "%TIMEOUT%", timeout).Replace(pol)
+	os.WriteFile(filepath.Join(dir, "policy.toml"), []byte(p), 0o600)
+	os.WriteFile(filepath.Join(dir, "items.toml"), []byte(items), 0o600)
+	lg, err := audit.Open(filepath.Join(dir, "state", "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bw := &fakeBackend{state: "unlocked", vals: map[string]string{
+		"mihomo-api/password": "mihomo-NOT-REAL", "keycloak-corp/password": "kc-NOT-REAL", "keycloak-corp/totp": "123456",
+		"keycloak-corp/username": "kc-user",
+	}}
+	ui := &fakeUI{}
+	s := &Server{
+		CfgDir: dir, Home: "/home/x", ProcRoot: "/proc", SelfExe: exe, Audit: lg, UI: ui,
+		Backends: map[string]backend.Backend{"bw": bw, "selftest": backend.Selftest{}},
+	}
+	sock := filepath.Join(dir, "run", "sock")
+	l, err := Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go s.Serve(l)
+	return &env{srv: s, ui: ui, bw: bw, sock: sock, dir: dir}
+}
+
+func (e *env) get(t *testing.T, delivery string, refs ...string) *proto.Response {
+	t.Helper()
+	r, err := proto.Call(e.sock, proto.Request{Op: proto.OpGet, Refs: refs, Delivery: delivery, Command: []string{"true"}}, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (e *env) decide(dec string) func(string) {
+	return func(id string) {
+		// так отвечает окно; проверку «ответчик — потомок noctalia» тестирует TestApproverIdentity
+		e.srv.approver(proto.Request{Op: proto.OpDecide, ID: id, Decision: dec})
+	}
+}
+
+func TestAllowByPolicyNoPrompt(t *testing.T) {
+	e := setup(t, "60s")
+	r := e.get(t, "stdout", "sb://sb-selftest/password")
+	if !r.OK || mac(r.Values["sb://sb-selftest/password"]) != mac(backend.SelftestValue) {
+		t.Fatalf("selftest: %+v", r.Error)
+	}
+	if n, _ := e.ui.count(); n != 0 {
+		t.Fatal("allow must not prompt")
+	}
+}
+
+func TestAskAllowOnce(t *testing.T) {
+	e := setup(t, "60s")
+	e.ui.answer = e.decide(proto.AllowOnce)
+	r := e.get(t, "env", "sb://keycloak-corp/password", "sb://mihomo-api/password")
+	if !r.OK || mac(r.Values["sb://keycloak-corp/password"]) != mac("kc-NOT-REAL") || mac(r.Values["sb://mihomo-api/password"]) != mac("mihomo-NOT-REAL") {
+		t.Fatalf("allow once: %+v %s", r.Error, r.Message)
+	}
+	// один запрос с двумя записями — одно окно
+	if n, _ := e.ui.count(); n != 1 {
+		t.Fatalf("shown %d times", n)
+	}
+	// allow_once не оставляет гранта: второй раз снова окно
+	e.get(t, "env", "sb://mihomo-api/password")
+	if n, _ := e.ui.count(); n != 2 {
+		t.Fatalf("allow_once left a grant (shown %d)", n)
+	}
+}
+
+func TestAllowTTLGrant(t *testing.T) {
+	e := setup(t, "60s")
+	e.ui.answer = e.decide(proto.AllowTTL)
+	if r := e.get(t, "env", "sb://mihomo-api/password"); !r.OK {
+		t.Fatal(r.Error)
+	}
+	e.ui.answer = e.decide(proto.Deny) // если спросит ещё раз — откажем, и тест упадёт
+	if r := e.get(t, "env", "sb://mihomo-api/password"); !r.OK {
+		t.Fatalf("grant not used: %s", r.Error)
+	}
+	// грант — на запись × поле × способ: stdout или другое поле снова спрашивают
+	if r := e.get(t, "env", "sb://keycloak-corp/password"); r.OK || r.Error != "denied" {
+		t.Fatalf("other item must prompt: %+v", r)
+	}
+	// время гранта вышло
+	e.srv.Now = func() time.Time { return time.Now().Add(16 * time.Minute) }
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.OK {
+		t.Fatal("expired grant used")
+	}
+	if n, _ := e.ui.count(); n != 3 {
+		t.Fatalf("shown %d, want 3", n)
+	}
+}
+
+func TestDenyAndTimeout(t *testing.T) {
+	e := setup(t, "1s")
+	// deny-лист: без окна
+	if r := e.get(t, "env", "sb://bank/password"); r.OK || r.Error != "denied" {
+		t.Fatalf("bank: %+v", r)
+	}
+	// stdout без allow_stdout
+	if r := e.get(t, "stdout", "sb://mihomo-api/password"); r.OK || r.Error != "stdout_not_allowed" {
+		t.Fatalf("stdout: %+v", r)
+	}
+	// поле не из списка
+	if r := e.get(t, "env", "sb://mihomo-api/totp"); r.OK || r.Error != "field_not_allowed" {
+		t.Fatalf("field: %+v", r)
+	}
+	if r := e.get(t, "env", "sb://nope/password"); r.OK || r.Error != "unknown_item" {
+		t.Fatalf("unknown: %+v", r)
+	}
+	if n, _ := e.ui.count(); n != 0 {
+		t.Fatal("policy denials must not prompt")
+	}
+	// никто не ответил → timeout, окно закрыто
+	start := time.Now()
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.OK || r.Error != "timeout" {
+		t.Fatalf("timeout: %+v", r)
+	}
+	if time.Since(start) < time.Second {
+		t.Fatal("returned before timeout")
+	}
+	if n, c := e.ui.count(); n != 1 || c != 1 {
+		t.Fatalf("shown %d closed %d", n, c)
+	}
+	// пользователь нажал «Отклонить»
+	e.ui.answer = e.decide(proto.Deny)
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.OK || r.Error != "denied" {
+		t.Fatalf("deny: %+v", r)
+	}
+}
+
+func TestBackendStates(t *testing.T) {
+	e := setup(t, "60s")
+	e.ui.answer = e.decide(proto.AllowOnce)
+	// TOTP без Premium — понятная ошибка
+	if r := e.get(t, "env", "sb://keycloak-corp/totp"); r.OK || r.Error != "premium_required" {
+		t.Fatalf("premium: %+v", r)
+	}
+	e.bw.vals["premium"] = "yes"
+	if r := e.get(t, "env", "sb://keycloak-corp/totp"); !r.OK || mac(r.Values["sb://keycloak-corp/totp"]) != mac("123456") {
+		t.Fatalf("totp: %+v", r)
+	}
+	// сейф закрыт: отказ сразу, окно не показываем
+	n0, _ := e.ui.count()
+	e.bw.state = "locked"
+	if r := e.get(t, "env", "sb://mihomo-api/password"); r.OK || r.Error != "vault_locked" {
+		t.Fatalf("locked: %+v", r)
+	}
+	if n, _ := e.ui.count(); n != n0 {
+		t.Fatal("locked vault must not prompt")
+	}
+}
+
+func TestAuditHasNoValues(t *testing.T) {
+	e := setup(t, "60s")
+	e.ui.answer = e.decide(proto.AllowOnce)
+	e.get(t, "env", "sb://mihomo-api/password")
+	e.get(t, "stdout", "sb://sb-selftest/password")
+	raw, err := os.ReadFile(filepath.Join(e.dir, "state", "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"mihomo-NOT-REAL", backend.SelftestValue} {
+		if strings.Contains(string(raw), v) {
+			t.Fatalf("audit contains a value")
+		}
+	}
+	es, _ := audit.Tail(filepath.Join(e.dir, "state", "audit.jsonl"), 10)
+	if len(es) != 2 || es[0].Decision != "allow_once" || es[0].Requester != "test-agent" || es[1].Decision != "allow_policy" {
+		t.Fatalf("audit entries: %+v", es)
+	}
+	fi, _ := os.Stat(filepath.Join(e.dir, "state", "audit.jsonl"))
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("audit mode %v", fi.Mode())
+	}
+}
+
+func TestSocketPerms(t *testing.T) {
+	e := setup(t, "60s")
+	fi, _ := os.Stat(filepath.Dir(e.sock))
+	si, _ := os.Stat(e.sock)
+	if fi.Mode().Perm() != 0o700 || si.Mode().Perm() != 0o600 {
+		t.Fatalf("dir %v sock %v", fi.Mode(), si.Mode())
+	}
+	if _, err := Listen(e.sock); err == nil {
+		t.Fatal("second daemon must refuse")
+	}
+}
+
+func TestApproverIdentity(t *testing.T) {
+	e := setup(t, "60s")
+	// тестовый процесс — не потомок noctalia
+	r, err := proto.Call(e.sock, proto.Request{Op: proto.OpDecide, ID: "x", Decision: proto.AllowOnce}, 5*time.Second)
+	if err != nil || r.OK || r.Error != "not_approver" {
+		t.Fatalf("approver check: %+v %v", r, err)
+	}
+	// клиент — не sb
+	e.srv.SelfExe = "/usr/local/bin/sb"
+	r, _ = proto.Call(e.sock, proto.Request{Op: proto.OpStatus}, 5*time.Second)
+	if r.OK || r.Error != "unverified_client" {
+		t.Fatalf("unverified: %+v", r)
+	}
+}
+
+func TestSummaryAndQueue(t *testing.T) {
+	e := setup(t, "60s")
+	got := make(chan Summary, 2)
+	e.ui.answer = func(id string) {
+		resp := e.srv.approver(proto.Request{Op: proto.OpShow, ID: id})
+		var s Summary
+		json.Unmarshal(resp.Summary, &s)
+		got <- s
+		e.srv.approver(proto.Request{Op: proto.OpDecide, ID: id, Decision: proto.AllowOnce})
+	}
+	r, _ := proto.Call(e.sock, proto.Request{Op: proto.OpGet, Delivery: "env", Reason: "login to cluster",
+		Refs: []string{"sb://keycloak-corp/password", "sb://keycloak-corp/username"}, Command: []string{"kc-login", "--prod"}}, 30*time.Second)
+	if !r.OK {
+		t.Fatal(r.Error)
+	}
+	s := <-got
+	if s.Who.Name != "test-agent" || s.Who.Title != "Test agent" || len(s.Items) != 1 || len(s.Items[0].Fields) != 2 ||
+		s.Command != "kc-login --prod" || s.Reason != "login to cluster" || s.GrantTTL != 900 || s.ExpiresIn < 55 || s.Delivery != "env" {
+		t.Fatalf("summary: %+v", s)
+	}
+	b, _ := json.Marshal(s)
+	if strings.Contains(string(b), "kc-NOT-REAL") {
+		t.Fatal("summary leaks a value")
+	}
+}
