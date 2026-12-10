@@ -4,7 +4,8 @@
 # качает только то, чего нет, и сверяет sha256 с зафиксированным здесь.
 #   1. mihomo — официальный .deb из GitHub-релиза (в Debian и в apt-репо его нет);
 #   2. metacubexd — статика веб-панели в /usr/local/share/metacubexd (mihomo раздаёт её на :19090/ui);
-#   3. /etc/mihomo/secret.env — пароль API: из 1Password при `make secrets` (MIHOMO_API_SECRET),
+#   3. /etc/mihomo/secret.env — пароль API: из менеджера паролей при `make secrets` (MIHOMO_API_SECRET,
+#      ссылка sb://mihomo-api/password в config/refs/vpn.refs → посредник секретов → Bitwarden),
 #      иначе один раз случайный, чтобы API никогда не был открыт без пароля;
 #   4. /etc/mihomo/lists/*.txt — личные домены/подсети из lists/*.local.txt (не в git) или пустые заготовки.
 # Обновить mihomo/metacubexd: поменять версию и sha256 ниже (digest из GitHub API releases), прогнать bootstrap.
@@ -59,7 +60,7 @@ if [ "$(cat "$XD_DIR/.version" 2>/dev/null || true)" != "$XD_VERSION" ]; then
 fi
 
 # 3. пароль API. Значение не попадает в argv (printf — встроенная команда sh), в файл — через stdin.
-#    Пароль в 1Password генерировать из букв и цифр: systemd читает EnvironmentFile со своими кавычками.
+#    Пароль генерировать из букв и цифр: systemd читает EnvironmentFile со своими кавычками.
 sudo install -d -m 0755 /etc/mihomo
 write_secret() {
 	sudo sh -c 'umask 077; cat > /etc/mihomo/secret.env.new && mv /etc/mihomo/secret.env.new /etc/mihomo/secret.env'
@@ -68,7 +69,7 @@ if [ -n "${MIHOMO_API_SECRET:-}" ]; then
 	new=$(printf 'CLASH_OVERRIDE_SECRET=%s\n' "$MIHOMO_API_SECRET")
 	if [ "$(sudo cat /etc/mihomo/secret.env 2>/dev/null || true)" != "$new" ]; then
 		printf '%s\n' "$new" | write_secret
-		echo "mihomo: пароль API обновлён из 1Password"
+		echo "mihomo: пароль API обновлён (make secrets)"
 		restart=1
 	fi
 elif ! sudo test -s /etc/mihomo/secret.env; then

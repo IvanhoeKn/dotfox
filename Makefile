@@ -2,7 +2,7 @@
 #   make install MACHINE=vivobook   первая установка (ставит mise, запоминает машину, bootstrap)
 #   make check                      что изменится (mise bootstrap --dry-run)
 #   make update                     git pull + bootstrap
-#   make secrets                    bootstrap с секретами из 1Password (op run)
+#   make secrets                    bootstrap с секретами по config/refs/*.refs (sb:// — посредник, op:// — 1Password)
 #   make forget JOB=<слой>          план зачистки слоя работы; CONFIRM=yes — выполнить
 
 MISE_VERSION := v2026.12.6
@@ -26,9 +26,7 @@ update:
 	cd $(HOME) && $(MISE) bootstrap --yes
 
 secrets:
-	@command -v op >/dev/null || { echo "1Password CLI (op) ещё не установлен"; exit 1; }
-	@tmp=$$(mktemp) && cat $(REPO_DIR)/config/refs/*.refs > $$tmp && \
-		cd $(HOME) && op run --env-file=$$tmp -- $(MISE) bootstrap --yes; rc=$$?; rm -f $$tmp; exit $$rc
+	@sh $(REPO_DIR)/scripts/secrets.sh "$(REPO_DIR)" "$(MISE)"
 
 forget:
 	@sh $(REPO_DIR)/scripts/forget-job.sh "$(JOB)" "$(CONFIRM)"
