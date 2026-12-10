@@ -138,3 +138,57 @@ path = "~/Pictures/Wallpapers/W202-r34-golden.jpg"
 enabled = true
 blur_intensity = 0.5
 tint_intensity = 0.3
+
+# Пароль на блокировке — всегда в US, после разблокировки раскладка возвращается (hooks/kbd-layout.sh).
+[hooks]
+session_locked   = "~/.config/noctalia/hooks/kbd-layout.sh lock"
+session_unlocked = "~/.config/noctalia/hooks/kbd-layout.sh unlock"
+
+# Рабочий стол, вариант C (~/yt-notes/gallery/desk/v2): по оси бара — дата, тонкие часы, погода.
+# Плеера на столе нет (встроенный Сёме не понравился — п. 22 docs/backlog.md). Координаты — логические
+# пиксели экрана Vivobook (1646×926); для другого монитора — отдельный файл слоя машины.
+[desktop_widgets]
+enabled = true
+widget_order = ["date", "time", "weather"]
+
+[desktop_widgets.widget.date]
+type = "clock"
+output = "eDP-1"
+cx = 823.0
+cy = 96.0
+box_width = 400.0
+box_height = 28.0
+[desktop_widgets.widget.date.settings]
+format = "{:%A, %d %B}"
+center_text = true
+color = "on_surface"
+shadow = true
+background = false
+
+[desktop_widgets.widget.time]
+type = "clock"
+output = "eDP-1"
+cx = 823.0
+cy = 168.0
+box_width = 420.0
+box_height = 120.0
+[desktop_widgets.widget.time.settings]
+format = "{:%H:%M}"
+font_family = "Inter Display Light"   # тонкие часы; прежние жирные — без font_family
+center_text = true
+color = "on_surface"
+shadow = true
+background = false
+
+[desktop_widgets.widget.weather]
+type = "weather"
+output = "eDP-1"
+cx = 823.0
+cy = 262.0
+box_width = 230.0
+box_height = 72.0
+[desktop_widgets.widget.weather.settings]
+show_forecast = false
+color = "on_surface"
+shadow = true
+background = false
