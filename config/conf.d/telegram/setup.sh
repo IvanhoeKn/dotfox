@@ -69,3 +69,31 @@ if [ "$(readlink "$LINK" 2>/dev/null || true)" != "$DEST/Telegram" ]; then
 	ln -sfn "$DEST/Telegram" "$LINK"
 	echo "telegram: $LINK → $DEST/Telegram"
 fi
+
+# 3. значок. В архиве с telegram.org значков нет: Telegram кладёт свой только при первом запуске, а до
+#    этого в лаунчере пусто (Icon=org.telegram.desktop не находится). Берём те же PNG, что ставит сборка
+#    Telegram (CMake: Resources/art/icon<N>.png → hicolor/<N>x<N>/apps/org.telegram.desktop.png) из тега
+#    v7.5.2 на GitHub, по sha256. Уже есть — не трогаем.
+ICONS=${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor
+ART=https://raw.githubusercontent.com/telegramdesktop/tdesktop/v$TG_VERSION/Telegram/Resources/art
+while read -r size sum; do
+	dst=$ICONS/${size}x$size/apps/org.telegram.desktop.png
+	[ -s "$dst" ] && continue
+	mkdir -p "${dst%/*}"
+	curl -fsSL --retry 5 --retry-all-errors -o "$dst.new" "$ART/icon$size.png"
+	if echo "$sum  $dst.new" | sha256sum -c --quiet -; then
+		mv "$dst.new" "$dst"
+		echo "telegram: значок $size×$size"
+	else
+		rm -f "$dst.new"
+		exit 1
+	fi
+done <<EOF
+16 ea1f36152b143cc2664daef5026656d55be2230ed42d43628e17ef7d2fff718c
+32 9e4180c78c895783b4559c5e1a7868a2c9aa30a29969fe5dbe9a4ce4cf5cde6c
+48 041b78681a35f07c3c929662fc66b6592c88588dc7297a5394ef7f923f2118e2
+64 554dff9f55697d4e8ec69e9aa53678aa5dae3e91aa13adc3b115526d8d51dfc9
+128 731431e47a5bc91c697d25c3a54fe7ba004752f5b66e0f282c47588ff7a314e6
+256 3fb1400c7dc9bbc3b5cb3ffedcbf4a9b09c53e28b57a7ff33a8a6b9048864090
+512 e297771c75bd2f81d637a3234f83568be62092f67d16946be23895fa92fa7119
+EOF
