@@ -1,122 +1,212 @@
-From b0f0baa6dad1c2903c334fdffb79f7fe40c77139 Mon Sep 17 00:00:00 2001
+From df8a960d6fa2deb3d61aca9dd24717d1bd028939 Mon Sep 17 00:00:00 2001
 From: voidfox <voidfox@localhost>
 Date: Thu, 10 Dec 2026 13:38:43 +0300
 Subject: [PATCH] =?UTF-8?q?=D0=9A=D0=BE=D0=BC=D0=B0=D0=BD=D0=B4=D1=8B=20?=
  =?UTF-8?q?=D1=81=D0=BD=D0=B0=D1=80=D1=83=D0=B6=D0=B8=20=D0=B4=D0=BB=D1=8F?=
  =?UTF-8?q?=20=D0=B2=D0=B8=D0=B4=D0=B6=D0=B5=D1=82=D0=BE=D0=B2:=20--wave,?=
- =?UTF-8?q?=20--liked,=20--like=20(Linux,=20MPRIS=20userRating)?=
+ =?UTF-8?q?=20--liked,=20--like,=20--wave-settings=20(Linux,=20MPRIS)?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-`yamusic-rs --wave [сиды…]` включает «Мою волну»: без сидов — с настройками аккаунта,
-с `settingMoodEnergy:calm` и другими `setting…` — с этими настройками, с `activity:workout`
-или другой станцией ротора — волну по ней. `--liked` играет «Мне нравится» с первого трека,
-`--like`, `--unlike` и `--toggle-like` ставят и снимают лайк текущему треку.
+`yamusic-rs --wave [сиды…]` включает «Мою волну»: без сидов — со сброшенными настройками, как
+«Сбросить настройки Моей волны», с `settingMoodEnergy:calm` и другими `setting…` — с этими
+настройками, с `activity:workout` или другой станцией ротора — волну по ней, вместе с
+настройками, если они тоже указаны (сервер это принимает: «Тренируюсь · Спокойное»).
+Значения настроек сверяются со списком `/rotor/wave/settings`: неизвестное — ошибка с кодом 2
+(сервер молча отбросил бы его и сбросил настройки волны), «Любое» выкидывается, как в окне.
+`--liked` играет «Мне нравится» с первого трека, `--like`, `--unlike` и `--toggle-like` ставят
+и снимают лайк текущему треку. `--wave-settings` печатает JSON с вариантами настроек (названия
+на языке локали, ru или en) и выбранными сейчас, `--show wave-settings` открывает окно с листом
+«Настроить Мою волну».
 
 Если приложение уже запущено, второй запуск передаёт команду через сокет единственного
-экземпляра и выходит, окно не показывается. Иначе приложение запускается и выполняет команду,
-когда загрузится аккаунт. Старое сообщение `show` по-прежнему показывает окно.
+экземпляра, ждёт ответа и выходит с его кодом, окно не показывается. Иначе приложение
+запускается и выполняет команду, когда загрузится аккаунт. Старое сообщение `show`
+по-прежнему показывает окно.
 
-MPRIS публикует лайк текущего трека как `xesam:userRating` (1.0 или 0.0), чтобы виджет
-мог рисовать сердце.
+MPRIS публикует лайк текущего трека как `xesam:userRating` (1.0 или 0.0), а откуда он играет —
+как `yamusic:source` (wave, liked, playlist, album, artist, other) и `yamusic:sourceId`, чтобы
+виджет рисовал сердце и подсвечивал источник.
+
+На Linux malloc ограничен двумя аренами: с аренами на каждый поток RSS рос на ~100 МБ за два
+десятка загрузок «Мне нравится» и не возвращался, с двумя — на ~10 МБ.
 ---
- README.en.md              |  15 +++++
- README.md                 |  15 +++++
- src/gui/external.rs       |  97 ++++++++++++++++++++++++++++
- src/gui/mod.rs            |   7 +-
- src/gui/player_ui.rs      |   1 +
- src/gui/shell.rs          |   9 ++-
- src/main.rs               |  19 +++++-
- src/platform/mpris.rs     |  27 ++++++--
- src/platform/sys/linux.rs |  21 ++++--
- src/remote.rs             | 130 ++++++++++++++++++++++++++++++++++++++
- 10 files changed, 325 insertions(+), 16 deletions(-)
+ README.en.md                |  20 +++
+ README.md                   |  20 +++
+ crates/core/src/api/wave.rs |  32 ++--
+ src/gui/external.rs         | 143 ++++++++++++++++++
+ src/gui/mod.rs              |   7 +-
+ src/gui/pages/wave.rs       |   5 +-
+ src/gui/player_ui.rs        |   1 +
+ src/gui/shell.rs            |   9 +-
+ src/main.rs                 |  30 +++-
+ src/platform/mod.rs         |   5 +-
+ src/platform/mpris.rs       |  61 +++++++-
+ src/platform/sys/linux.rs   |  55 +++++--
+ src/remote.rs               | 287 ++++++++++++++++++++++++++++++++++++
+ 13 files changed, 641 insertions(+), 34 deletions(-)
  create mode 100644 src/gui/external.rs
  create mode 100644 src/remote.rs
 
 diff --git a/README.en.md b/README.en.md
-index 485ec03..c75d855 100644
+index 485ec03..1e5b379 100644
 --- a/README.en.md
 +++ b/README.en.md
-@@ -188,6 +188,21 @@ Settings → Interface → Classic. Sign-in, collection and settings are shared
+@@ -188,6 +188,26 @@ Settings → Interface → Classic. Sign-in, collection and settings are shared
  
  Yes, `yamusic-rs.exe --tray`. A second launch doesn't open a second copy, it shows the open window.
  
 +#### Can a widget or a hotkey control it?
 +
 +Media keys and `playerctl -p yamusic_rs` work through MPRIS; the like state of the current track is exposed as
-+`xesam:userRating` (1 means it's in "My likes"). There are also launch commands:
++`xesam:userRating` (1 means it's in "My likes"), and where it plays from as `yamusic:source` (`wave`, `liked`,
++`playlist`, `album`, `artist`, `other`) and `yamusic:sourceId`. There are also launch commands:
 +
 +```bash
-+yamusic-rs --wave                                         # My Wave
++yamusic-rs --wave                                         # My Wave, settings reset
 +yamusic-rs --wave settingMoodEnergy:calm settingLanguage:russian   # with settings
-+yamusic-rs --wave activity:workout                        # an activity or any other station
++yamusic-rs --wave activity:workout settingMoodEnergy:calm # an activity (settings optional) or any other station
 +yamusic-rs --liked                                        # My likes
 +yamusic-rs --like | --unlike | --toggle-like              # like the current track
++yamusic-rs --wave-settings                                # available and current wave settings, JSON
++yamusic-rs --show wave-settings                           # the window with "Customize My Vibe" open
 +```
 +
-+If the app is already open, the command goes to it (on Linux); otherwise it starts and runs the command after sign-in.
++Setting values are checked against the server's list (the one `--wave-settings` prints): an unknown value is an
++error with exit code 2. If the app is already open, the command goes to it (on Linux); otherwise it starts and
++runs the command after sign-in.
 +
  #### Something broke
  
  The log is in `%APPDATA%\yamusic-rs\log.txt`, on Linux in `~/.config/yamusic-rs/log.txt`. The
 diff --git a/README.md b/README.md
-index 7d40550..08b4820 100644
+index 7d40550..53adb1e 100644
 --- a/README.md
 +++ b/README.md
-@@ -188,6 +188,21 @@ RS — обычная программа: интерфейс на [Slint](https:
+@@ -188,6 +188,26 @@ RS — обычная программа: интерфейс на [Slint](https:
  
  Да, `yamusic-rs.exe --tray`. Второй запуск не открывает вторую копию, а показывает уже открытое окно.
  
 +#### Можно управлять из виджета или горячей клавишей?
 +
 +Медиаклавиши и `playerctl -p yamusic_rs` работают через MPRIS; лайк текущего трека виден там как
-+`xesam:userRating` (1 — в «Мне нравится»). Ещё есть команды запуска:
++`xesam:userRating` (1 — в «Мне нравится»), а откуда он играет — как `yamusic:source` (`wave`, `liked`,
++`playlist`, `album`, `artist`, `other`) и `yamusic:sourceId`. Ещё есть команды запуска:
 +
 +```bash
-+yamusic-rs --wave                                         # «Моя волна»
++yamusic-rs --wave                                         # «Моя волна», настройки сброшены
 +yamusic-rs --wave settingMoodEnergy:calm settingLanguage:russian   # с настройками
-+yamusic-rs --wave activity:workout                        # «Под занятие» или другая станция
++yamusic-rs --wave activity:workout settingMoodEnergy:calm # «Под занятие» (можно с настройками) или другая станция
 +yamusic-rs --liked                                        # «Мне нравится»
 +yamusic-rs --like | --unlike | --toggle-like              # лайк текущего трека
++yamusic-rs --wave-settings                                # варианты настроек и выбранные сейчас, JSON
++yamusic-rs --show wave-settings                           # окно с листом «Настроить Мою волну»
 +```
 +
-+Если приложение уже открыто, команда уходит ему (на Linux), иначе оно запускается и выполняет её после входа.
++Значения настроек сверяются со списком с сервера (его и печатает `--wave-settings`): неизвестное — ошибка
++с кодом 2. Если приложение уже открыто, команда уходит ему (на Linux), иначе оно запускается и выполняет
++её после входа.
 +
  #### Что-то сломалось
  
  Лог лежит в `%APPDATA%\yamusic-rs\log.txt`, на Linux в `~/.config/yamusic-rs/log.txt`. API Яндекса
+diff --git a/crates/core/src/api/wave.rs b/crates/core/src/api/wave.rs
+index 648d3d7..c81ee9b 100644
+--- a/crates/core/src/api/wave.rs
++++ b/crates/core/src/api/wave.rs
+@@ -185,26 +185,30 @@ impl Api {
+ 
+     /// Настройки «Моей волны» (`setting…`), выбранные в любом клиенте.
+     pub fn wave_settings(&self) -> Vec<String> {
+-        let v = match self.get("/rotor/wave/last", &[]) {
+-            Ok(v) => v,
++        let seeds = match self.wave_last_seeds() {
++            Ok(s) => s,
+             Err(e) => {
+                 crate::config::log(format!("rotor/wave/last: {e}"));
+                 return Vec::new();
+             }
+         };
+-        let seeds: Vec<&str> = v
+-            .get("seeds")
+-            .and_then(|s| s.as_array())
+-            .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+-            .unwrap_or_default();
+-        let (settings, rest): (Vec<&str>, Vec<&str>) = seeds.into_iter().partition(|s| s.starts_with("setting"));
++        let (settings, rest): (Vec<String>, Vec<String>) = seeds.into_iter().partition(|s| s.starts_with("setting"));
+         if rest == [WAVE] {
+-            settings.into_iter().map(String::from).collect()
++            settings
+         } else {
+             Vec::new()
+         }
+     }
+ 
++    /// Сиды последней волны аккаунта: `user:onyourwave` или станция и настройки `setting…`.
++    pub fn wave_last_seeds(&self) -> Res<Vec<String>> {
++        let v = self.get("/rotor/wave/last", &[])?;
++        Ok(v.get("seeds")
++            .and_then(|s| s.as_array())
++            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
++            .unwrap_or_default())
++    }
++
+     /// Подпись и название последней волны аккаунта, если это волна по `station`.
+     pub fn wave_title(&self, station: &str) -> Option<(String, String)> {
+         let v = match self.get("/rotor/wave/last", &[]) {
+@@ -232,7 +236,15 @@ impl Api {
+ 
+     /// Доступные группы настроек «Моей волны» с сервера.
+     pub fn wave_setting_groups(&self) -> Res<Vec<WaveSettingGroup>> {
+-        let v = self.get("/rotor/wave/settings", &[])?;
++        self.wave_setting_groups_in(&lang())
++    }
++
++    /// То же с названиями на языке `lang`: сервер переводит их сам по `Accept-Language`.
++    pub fn wave_setting_groups_in(&self, lang: &str) -> Res<Vec<WaveSettingGroup>> {
++        let mut h = reqwest::header::HeaderMap::new();
++        h.insert(reqwest::header::ACCEPT_LANGUAGE, reqwest::header::HeaderValue::from_str(lang).map_err(|e| e.to_string())?);
++        // `headers` заменяет одноимённые заголовки, а не добавляет второй.
++        let v = self.send(self.req(Method::GET, "/rotor/wave/settings").headers(h))?;
+         let all = v.get("settingRestrictions").ok_or("нет settingRestrictions")?;
+         let activities: Vec<WaveSettingOption> = v
+             .get("blocks")
 diff --git a/src/gui/external.rs b/src/gui/external.rs
 new file mode 100644
-index 0000000..011856b
+index 0000000..c0806be
 --- /dev/null
 +++ b/src/gui/external.rs
-@@ -0,0 +1,97 @@
-+//! Команды снаружи (`crate::remote`): «Моя волна» с настройками, «Мне нравится», лайк.
-+//! До входа в аккаунт команда ждёт, её выполнит `on_ready`.
+@@ -0,0 +1,143 @@
++//! Команды снаружи (`crate::remote`): «Моя волна» с настройками, «Мне нравится», лайк,
++//! настройки волны для виджета, лист «Настроить Мою волну». До входа в аккаунт команда ждёт,
++//! её выполнит `on_ready`.
 +
 +use std::cell::RefCell;
 +use std::rc::Rc;
 +use std::time::Duration;
 +
 +use slint::Timer;
++use yamusic_core::api::WaveSettingGroup;
 +use yamusic_core::config::log;
 +use yamusic_core::player::{After, Cmd, ListKind, Source};
 +
-+use crate::remote::{wave_station, Remote};
++use crate::remote::{check_seeds, settings_json, wave_station, Remote, Reply};
 +
-+use super::{with_ctx, Ctx, CTX};
++use super::{with_ctx, Ctx, Page, CTX};
 +
 +thread_local! {
 +    static PENDING: RefCell<Vec<Remote>> = const { RefCell::new(Vec::new()) };
 +}
 +
-+/// Выполнить команду сейчас, если аккаунт уже загружен, иначе — после входа.
-+pub(super) fn request(r: Remote) {
++/// Выполнить команду сейчас, если аккаунт уже загружен, иначе — после входа. `reply` — ответ
++/// второму запуску; у отложенной команды его нет, её ошибки показывает тост.
++pub(super) fn request(r: Remote, reply: Option<Reply>) {
 +    let ready = CTX.with(|c| c.borrow().as_ref().is_some_and(|c| c.st.borrow().net.is_some()));
 +    if ready {
-+        with_ctx(|c| c.remote(r));
++        with_ctx(|c| c.remote(r, reply));
++    } else if let Remote::WaveSettings(_) = r {
++        answer(reply, 1, "аккаунт ещё не загружен".into());
 +    } else {
 +        PENDING.with(|p| p.borrow_mut().push(r));
 +    }
@@ -128,37 +218,41 @@ index 0000000..011856b
 +    Timer::single_shot(Duration::ZERO, || {
 +        with_ctx(|c| {
 +            for r in PENDING.with(|p| std::mem::take(&mut *p.borrow_mut())) {
-+                c.remote(r);
++                c.remote(r, None);
 +            }
 +        })
 +    });
 +}
 +
++/// Ответить второму запуску. Без него ошибку видно в окне.
++fn answer(reply: Option<Reply>, code: i32, text: String) {
++    match reply {
++        Some(reply) => reply(code, text),
++        None if code != 0 => with_ctx(|c| c.toast(text)),
++        None => {}
++    }
++}
++
 +impl Ctx {
-+    fn remote(self: &Rc<Self>, r: Remote) {
++    fn remote(self: &Rc<Self>, r: Remote, reply: Option<Reply>) {
 +        log(format!("команда снаружи: {}", r.args().join(" ")));
++        let Some(net) = self.st.borrow().net.clone() else { return };
 +        match r {
++            // Без сидов — сброс настроек: сверять нечего.
++            Remote::Wave(seeds) if seeds.is_empty() => self.play_wave(Vec::new(), &[]),
 +            Remote::Wave(seeds) => {
-+                self.st.borrow_mut().playback.trailer = None;
-+                let settings: Vec<String> = seeds.iter().filter(|s| s.starts_with("setting")).cloned().collect();
-+                match wave_station(&seeds) {
-+                    // Как «Под занятие» на странице волны: своя станция, настройки к ней не идут.
-+                    Some(station) => {
-+                        self.player.send(Cmd::Wave(Source::Seed { station: station.to_string(), header: "Моя волна".into(), title: String::new() }))
-+                    }
-+                    None if settings.is_empty() => {
-+                        self.st.borrow_mut().wave.tune_seeds.clear();
-+                        self.player.send(Cmd::Wave(Source::Wave));
-+                    }
-+                    None => {
-+                        self.st.borrow_mut().wave.tune_seeds = settings.clone();
-+                        self.player.send(Cmd::TuneWave(settings));
-+                    }
-+                }
-+                self.start();
++                std::thread::spawn(move || {
++                    let groups = net.api.wave_setting_groups();
++                    let _ = slint::invoke_from_event_loop(move || match groups {
++                        Ok(groups) => match check_seeds(&seeds, &groups) {
++                            Ok(seeds) => with_ctx(|c| c.play_wave(seeds, &groups)),
++                            Err(e) => answer(reply, 2, e),
++                        },
++                        Err(e) => answer(reply, 1, format!("настройки волны не загрузились: {e}")),
++                    });
++                });
 +            }
 +            Remote::Liked => {
-+                let Some(net) = self.st.borrow().net.clone() else { return };
 +                std::thread::spawn(move || {
 +                    let res = net.api.liked_tracks(&net.uid);
 +                    let _ = slint::invoke_from_event_loop(move || {
@@ -187,11 +281,48 @@ index 0000000..011856b
 +                    self.like(t);
 +                }
 +            }
++            Remote::WaveSettings(lang) => {
++                std::thread::spawn(move || {
++                    let text = match (net.api.wave_setting_groups_in(&lang), net.api.wave_last_seeds()) {
++                        (Ok(groups), Ok(last)) => Ok(settings_json(&groups, &last, &lang)),
++                        (Err(e), _) | (_, Err(e)) => Err(e),
++                    };
++                    let _ = slint::invoke_from_event_loop(move || match text {
++                        Ok(json) => answer(reply, 0, json + "\n"),
++                        Err(e) => answer(reply, 1, format!("настройки волны не загрузились: {e}")),
++                    });
++                });
++            }
++            Remote::ShowWaveSettings => {
++                super::shell::reveal(&self.ui());
++                self.navigate(Page::Wave, None, true);
++                self.open_wave_settings();
++            }
 +        }
++    }
++
++    /// Включить волну по сверенным сидам: станция (занятие) вместе с настройками — одной
++    /// станцией через запятую, как «Моя волна на двоих»; только настройки — `TuneWave`;
++    /// ничего — `TuneWave` без настроек, то есть сброс, как «Сбросить настройки Моей волны».
++    fn play_wave(self: &Rc<Self>, seeds: Vec<String>, groups: &[WaveSettingGroup]) {
++        self.st.borrow_mut().playback.trailer = None;
++        let settings: Vec<String> = seeds.iter().filter(|s| s.starts_with("setting")).cloned().collect();
++        match wave_station(&seeds) {
++            Some(station) => {
++                let title = groups.iter().flat_map(|g| &g.options).find(|o| o.seed == station).map(|o| o.name.clone()).unwrap_or_default();
++                let station = std::iter::once(station.to_string()).chain(settings).collect::<Vec<_>>().join(",");
++                self.player.send(Cmd::Wave(Source::Seed { station, header: "Моя волна".into(), title }));
++            }
++            None => {
++                self.st.borrow_mut().wave.tune_seeds = settings.clone();
++                self.player.send(Cmd::TuneWave(settings));
++            }
++        }
++        self.start();
 +    }
 +}
 diff --git a/src/gui/mod.rs b/src/gui/mod.rs
-index 48362e4..66775b5 100644
+index 48362e4..07b8b67 100644
 --- a/src/gui/mod.rs
 +++ b/src/gui/mod.rs
 @@ -5,6 +5,7 @@ slint::include_modules!();
@@ -217,11 +348,34 @@ index 48362e4..66775b5 100644
      CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
 +    // Команда из аргументов запуска ждёт входа в аккаунт.
 +    if let Some(r) = remote {
-+        external::request(r);
++        external::request(r, None);
 +    }
      if ctx.st.borrow().cfg.token.is_none() {
          ctx.login_start();
      } else {
+diff --git a/src/gui/pages/wave.rs b/src/gui/pages/wave.rs
+index 8a6b40c..ad9fcc8 100644
+--- a/src/gui/pages/wave.rs
++++ b/src/gui/pages/wave.rs
+@@ -135,7 +135,7 @@ impl Ctx {
+ 
+     /// Панель настроек «Моей волны»: варианты приходят с сервера, выбранные — из последней волны
+     /// в любом клиенте.
+-    fn open_wave_settings(self: &Rc<Self>) {
++    pub(in crate::gui) fn open_wave_settings(self: &Rc<Self>) {
+         let Some(net) = self.st.borrow().net.clone() else { return };
+         if let Some(ui) = self.ui.upgrade() {
+             ui.global::<App>().set_wave_settings_open(true);
+@@ -144,7 +144,8 @@ impl Ctx {
+         std::thread::spawn(move || {
+             let groups = net.api.wave_setting_groups();
+             let mut current = net.api.wave_settings();
+-            current.extend(activity);
++            // Занятие с настройками (`--wave activity:workout settingMoodEnergy:calm`) — одна станция через запятую.
++            current.extend(activity.iter().flat_map(|s| s.split(',')).map(String::from));
+             let _ = slint::invoke_from_event_loop(move || {
+                 with_ctx(|c| match groups {
+                     Ok(groups) => c.set_wave_settings(groups, &current),
 diff --git a/src/gui/player_ui.rs b/src/gui/player_ui.rs
 index 79c5de7..efc1a44 100644
 --- a/src/gui/player_ui.rs
@@ -235,7 +389,7 @@ index 79c5de7..efc1a44 100644
  
      /// Открытый список или исполнитель сейчас в плеере: «Слушать» в шапке ставит на паузу.
 diff --git a/src/gui/shell.rs b/src/gui/shell.rs
-index 0cd92af..2fa566e 100644
+index 0cd92af..8ee5047 100644
 --- a/src/gui/shell.rs
 +++ b/src/gui/shell.rs
 @@ -830,8 +830,13 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player)
@@ -244,18 +398,18 @@ index 0cd92af..2fa566e 100644
          let weak = ui.as_weak();
 -        sys::on_wake(move || {
 -            let _ = weak.upgrade_in_event_loop(|ui| reveal(&ui));
-+        sys::on_wake(move |msg| {
++        sys::on_wake(move |msg, reply| {
 +            // Команда снаружи окно не трогает, всё остальное его показывает.
 +            let remote = crate::remote::Remote::decode(&msg);
 +            let _ = weak.upgrade_in_event_loop(move |ui| match remote {
-+                Some(r) => super::external::request(r),
++                Some(r) => super::external::request(r, Some(reply)),
 +                None => reveal(&ui),
 +            });
          });
      }
      install_media(ui, player);
 diff --git a/src/main.rs b/src/main.rs
-index 44bf1b9..7c28391 100644
+index 44bf1b9..3613ef0 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -6,6 +6,7 @@
@@ -280,7 +434,7 @@ index 44bf1b9..7c28391 100644
      // После обновления старая версия ещё закрывается: ждём её до 15 секунд.
      let after_update = std::env::args().any(|a| a == platform::update::AFTER_UPDATE);
      let mut claimed = platform::sys::claim_instance();
-@@ -36,7 +44,14 @@ fn main() -> Result<(), slint::PlatformError> {
+@@ -36,10 +44,28 @@ fn main() -> Result<(), slint::PlatformError> {
          claimed = platform::sys::claim_instance();
      }
      if !claimed {
@@ -289,30 +443,72 @@ index 44bf1b9..7c28391 100644
 +        #[cfg(not(windows))]
 +        {
 +            if let Some(r) = &remote {
-+                platform::sys::send_existing(&r.encode());
-+                return Ok(());
++                let reply = platform::sys::send_existing(&r.encode());
++                let (code, text) = remote::reply_decode(&reply);
++                if code == 0 {
++                    print!("{text}");
++                } else {
++                    eprintln!("{}: {text}", env!("CARGO_PKG_NAME"));
++                }
++                std::process::exit(code);
 +            }
 +        }
          platform::sys::wake_existing();
          return Ok(());
      }
-@@ -51,5 +66,5 @@ fn main() -> Result<(), slint::PlatformError> {
++    // Настройки волны отдаёт только работающий экземпляр: ради них окно не открываем.
++    if let Some(remote::Remote::WaveSettings(_)) = remote {
++        eprintln!("{}: приложение не запущено", env!("CARGO_PKG_NAME"));
++        std::process::exit(1);
++    }
+     // Skia без видеокарты: память не зависит от драйвера (с OpenGL или D3D окно занимает
+     // в 2–3 раза больше). Режим работы («Плавный» или «Лёгкий») меняет только анимации
+     // и кэши и переключается на лету (gui::apply_mode).
+@@ -51,5 +77,5 @@ fn main() -> Result<(), slint::PlatformError> {
      platform::sys::refresh_autostart();
      // Без трея на Linux спрятанное окно было бы не вернуть.
      let start_hidden = cfg!(windows) && std::env::args().any(|a| a == "--tray");
 -    gui::run(start_hidden)
 +    gui::run(start_hidden, remote)
  }
+diff --git a/src/platform/mod.rs b/src/platform/mod.rs
+index 9fd8535..063d32c 100644
+--- a/src/platform/mod.rs
++++ b/src/platform/mod.rs
+@@ -88,7 +88,10 @@ pub fn init_process() {
+     #[cfg(windows)]
+     smtc::register_app_id();
+     #[cfg(target_os = "linux")]
+-    sys::audio_identity();
++    {
++        sys::audio_identity();
++        sys::limit_malloc_arenas();
++    }
+ }
+ 
+ /// Убрать значок из трея перед выходом.
 diff --git a/src/platform/mpris.rs b/src/platform/mpris.rs
-index c3931f5..17f2e47 100644
+index c3931f5..d45ca76 100644
 --- a/src/platform/mpris.rs
 +++ b/src/platform/mpris.rs
+@@ -2,9 +2,9 @@
+ //! в своём потоке на однопоточном исполнителе: `mpris_server::Player` не Send. Состояние,
+ //! как и у статуса Discord, он берёт у плеера сам, а команды отдаёт в поток интерфейса.
+ 
+-use yamusic_core::api::Track;
++use yamusic_core::api::{Track, WAVE};
+ use yamusic_core::config::log;
+-use yamusic_core::player::{Player, Repeat, Shared};
++use yamusic_core::player::{ListKind, Player, Repeat, Shared, Source};
+ use async_io::Timer;
+ use mpris_server::{LoopStatus, Metadata, PlaybackStatus, Player as Server, Time, TrackId};
+ use std::path::{Path, PathBuf};
 @@ -87,6 +87,9 @@ async fn run(player: Player, on_event: impl Fn(Event) + 'static) -> mpris_server
  /// сервер шлёт сам, но только когда значение действительно поменялось.
  async fn follow(server: &Server, player: &Player) {
      let mut track: Option<String> = None;
-+    // Лайк и скачанная обложка текущего трека: с ними метаданные публикуются заново.
-+    let mut liked = false;
++    // Лайк, источник и скачанная обложка текущего трека: с ними метаданные публикуются заново.
++    let mut extra = Extra::default();
 +    let mut cover: Option<PathBuf> = None;
      // Обложка текущего трека: (id трека, канал из потока загрузки). Качаем в фоне,
      // чтобы сеть не задерживала метаданные и обработку D-Bus.
@@ -321,13 +517,13 @@ index c3931f5..17f2e47 100644
          Timer::after(Duration::from_millis(500)).await;
          let s = player.state();
          let id = s.track.as_ref().map(|t| t.id.clone());
-+        let is_liked = s.track.as_ref().is_some_and(|t| player.is_liked(&t.id));
++        let now = Extra { liked: s.track.as_ref().is_some_and(|t| player.is_liked(&t.id)), source: source_of(&s.source) };
          if id != track {
-+            liked = is_liked;
++            extra = now.clone();
 +            cover = None;
              // Сначала метаданные без обложки: контроллер не ждёт сеть.
 -            let metadata = s.track.as_ref().map_or_else(Metadata::new, |t| metadata(t, s.duration, None));
-+            let metadata = s.track.as_ref().map_or_else(Metadata::new, |t| metadata(t, s.duration, None, liked));
++            let metadata = s.track.as_ref().map_or_else(Metadata::new, |t| metadata(t, s.duration, None, &extra));
              let has = s.track.is_some();
              let _ = server.set_metadata(metadata).await;
              let _ = server.set_can_go_next(has).await;
@@ -337,66 +533,128 @@ index c3931f5..17f2e47 100644
                          if let Some(t) = s.track.as_ref() {
 -                            let _ = server.set_metadata(metadata(t, s.duration, found.as_deref())).await;
 +                            cover = found;
-+                            let _ = server.set_metadata(metadata(t, s.duration, cover.as_deref(), liked)).await;
++                            let _ = server.set_metadata(metadata(t, s.duration, cover.as_deref(), &extra)).await;
                          }
                      }
                  }
-@@ -133,6 +140,13 @@ async fn follow(server: &Server, player: &Player) {
+@@ -133,6 +140,14 @@ async fn follow(server: &Server, player: &Player) {
                  Err(TryRecvError::Disconnected) => {}
              }
          }
-+        // Лайк поставили или сняли (в окне, с телефона, командой `--like`): виджет рисует сердце по `xesam:userRating`.
-+        if is_liked != liked {
-+            liked = is_liked;
++        // Лайк поставили или сняли (в окне, с телефона, командой `--like`) или тот же трек играет
++        // из другого места: виджет рисует сердце и подсвечивает источник по метаданным.
++        if now != extra {
++            extra = now;
 +            if let Some(t) = s.track.as_ref() {
-+                let _ = server.set_metadata(metadata(t, s.duration, cover.as_deref(), liked)).await;
++                let _ = server.set_metadata(metadata(t, s.duration, cover.as_deref(), &extra)).await;
 +            }
 +        }
          let _ = server.set_playback_status(status(&s)).await;
          let _ = server.set_volume(f64::from(s.volume)).await;
          // Свойства меняются только когда поменялось значение — сервер сам сравнивает.
-@@ -155,9 +169,14 @@ fn status(s: &Shared) -> PlaybackStatus {
+@@ -155,9 +170,43 @@ fn status(s: &Shared) -> PlaybackStatus {
      }
  }
  
 -fn metadata(t: &Track, duration: f32, art: Option<&Path>) -> Metadata {
-+/// `liked` — трек в «Мне нравится»: `xesam:userRating` 1.0, иначе 0.0.
-+fn metadata(t: &Track, duration: f32, art: Option<&Path>, liked: bool) -> Metadata {
++/// Кроме трека: лайк и откуда он играет.
++#[derive(Clone, Default, PartialEq)]
++struct Extra {
++    liked: bool,
++    source: (&'static str, String),
++}
++
++/// Откуда играет трек, для виджета: волна (и её станция) или список (и его id).
++/// Перемешивание имеет смысл только у списка.
++fn source_of(s: &Source) -> (&'static str, String) {
++    match s {
++        Source::Wave => ("wave", WAVE.into()),
++        Source::Seed { station, .. } => ("wave", station.clone()),
++        Source::List { kind, id, .. } => {
++            let kind = match kind {
++                ListKind::Likes => "liked",
++                ListKind::Playlist => "playlist",
++                ListKind::Album => "album",
++                ListKind::Artist => "artist",
++                ListKind::Tracks => "other",
++            };
++            (kind, id.clone())
++        }
++    }
++}
++
++/// `xesam:userRating` — 1.0, если трек в «Мне нравится», иначе 0.0. Свои ключи: `yamusic:source`
++/// (wave, liked, playlist, album, artist, other) и `yamusic:sourceId` (станция или id списка).
++fn metadata(t: &Track, duration: f32, art: Option<&Path>, extra: &Extra) -> Metadata {
      let title = if t.version.is_empty() { t.title.clone() } else { format!("{} ({})", t.title, t.version) };
 -    let mut b = Metadata::builder().trackid(track_id(&t.id)).title(title).artist([t.artists.clone()]);
 +    let mut b = Metadata::builder()
 +        .trackid(track_id(&t.id))
 +        .title(title)
 +        .artist([t.artists.clone()])
-+        .user_rating(if liked { 1.0 } else { 0.0 });
++        .user_rating(if extra.liked { 1.0 } else { 0.0 })
++        .other("yamusic:source", extra.source.0)
++        .other("yamusic:sourceId", extra.source.1.clone());
      if !t.album_title.is_empty() {
          b = b.album(t.album_title.clone());
      }
 diff --git a/src/platform/sys/linux.rs b/src/platform/sys/linux.rs
-index 1040e0c..0974b05 100644
+index 1040e0c..c8cef1b 100644
 --- a/src/platform/sys/linux.rs
 +++ b/src/platform/sys/linux.rs
-@@ -294,21 +294,28 @@ pub fn claim_instance() -> bool {
+@@ -28,6 +28,21 @@ pub fn audio_identity() {
+     set("PIPEWIRE_PROPS", &format!(r#"{{ application.name = "{name}" application.icon-name = {APP_ID} media.role = Music }}"#));
+ }
+ 
++/// Две арены malloc вместо 8 на ядро. glibc заводит арену каждому новому потоку, а загрузки здесь
++/// идут в своих потоках: освобождённое остаётся в аренах, и RSS растёт на ~100 МБ за два десятка
++/// загрузок «Мне нравится» (с двумя аренами — на ~10 МБ и дальше не растёт). Заданный
++/// `MALLOC_ARENA_MAX` не трогаем. Вызывать до первого потока.
++pub fn limit_malloc_arenas() {
++    #[cfg(target_env = "gnu")]
++    if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
++        const M_ARENA_MAX: i32 = -8;
++        unsafe extern "C" {
++            fn mallopt(param: i32, value: i32) -> i32;
++        }
++        unsafe { mallopt(M_ARENA_MAX, 2) };
++    }
++}
++
+ pub fn created(w: &slint::Window) -> bool {
+     w.with_winit_window(|_| ()).is_some()
+ }
+@@ -294,21 +309,41 @@ pub fn claim_instance() -> bool {
  
  /// Второй запуск: попросить работающий экземпляр показать окно.
  pub fn wake_existing() {
-+    send_existing("show");
-+}
-+
-+/// Второй запуск: передать работающему экземпляру `show` или команду снаружи (`crate::remote`).
-+pub fn send_existing(msg: &str) {
-     use std::io::Write;
-     if let Ok(mut s) = UnixStream::connect(socket_path()) {
+-    use std::io::Write;
+-    if let Ok(mut s) = UnixStream::connect(socket_path()) {
 -        let _ = s.write_all(b"show");
-+        let _ = s.write_all(msg.as_bytes());
-     }
+-    }
++    send_existing("show");
  }
  
 -/// Звать `f` из фонового потока, когда второй запуск просит показать окно.
-+/// Звать `f` из фонового потока с сообщением второго запуска.
++/// Второй запуск: передать работающему экземпляру `show` или команду снаружи (`crate::remote`)
++/// и дождаться ответа (`remote::reply_encode`). Ответа нет — пустая строка.
++pub fn send_existing(msg: &str) -> String {
++    use std::io::Write;
++    let Ok(mut s) = UnixStream::connect(socket_path()) else { return String::new() };
++    let _ = s.write_all(msg.as_bytes());
++    // Закрытая запись — конец сообщения; ответ с сетью приходит за доли секунды.
++    let _ = s.shutdown(std::net::Shutdown::Write);
++    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(15)));
++    let mut reply = String::new();
++    let _ = s.take(1 << 20).read_to_string(&mut reply);
++    reply
++}
++
++/// Звать `f` из фонового потока с сообщением второго запуска и ответом ему. Ответ можно дать
++/// позже из любого потока; без ответа второй запуск выходит с кодом 0, когда `reply` выброшен.
  /// Пустое соединение — это проверка из `claim_instance`, на неё не реагируем.
 -pub fn on_wake(f: impl Fn() + Send + 'static) {
-+pub fn on_wake(f: impl Fn(String) + Send + 'static) {
++pub fn on_wake(f: impl Fn(String, crate::remote::Reply) + Send + 'static) {
      let Some(listener) = LISTENER.lock().unwrap().take() else { return };
      std::thread::spawn(move || {
 -        for mut s in listener.incoming().flatten() {
@@ -404,50 +662,80 @@ index 1040e0c..0974b05 100644
 -            if s.read(&mut buf).is_ok_and(|n| n > 0) {
 -                f();
 +        for s in listener.incoming().flatten() {
-+            // Второй запуск закрывает соединение сразу после записи; зависший не держит поток.
++            // Второй запуск закрывает запись сразу после команды; зависший не держит поток.
 +            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(1)));
 +            let mut msg = String::new();
-+            if s.take(4096).read_to_string(&mut msg).is_ok_and(|n| n > 0) {
-+                f(msg);
++            if (&s).take(4096).read_to_string(&mut msg).is_ok_and(|n| n > 0) {
++                f(
++                    msg,
++                    Box::new(move |code, text| {
++                        use std::io::Write;
++                        let _ = (&s).write_all(crate::remote::reply_encode(code, &text).as_bytes());
++                    }),
++                );
              }
          }
      });
 diff --git a/src/remote.rs b/src/remote.rs
 new file mode 100644
-index 0000000..2641f8b
+index 0000000..3b2a28c
 --- /dev/null
 +++ b/src/remote.rs
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,287 @@
 +//! Команды снаружи — для виджетов панели и горячих клавиш окружения:
-+//! `yamusic-rs --wave [сиды…]`, `--liked`, `--like`, `--unlike`, `--toggle-like`.
++//! `yamusic-rs --wave [сиды…]`, `--liked`, `--like`, `--unlike`, `--toggle-like`,
++//! `--wave-settings`, `--show wave-settings`.
 +//! Работающему экземпляру второй запуск передаёт команду через сокет единственного
-+//! экземпляра (Linux) и выходит. Первый запуск выполняет её сам, когда загрузится аккаунт.
++//! экземпляра (Linux), ждёт ответа и выходит с его кодом. Первый запуск выполняет её сам,
++//! когда загрузится аккаунт.
 +
-+use yamusic_core::api::WAVE;
++use serde_json::json;
++use yamusic_core::api::{WaveSettingGroup, WAVE};
 +
 +/// Команда снаружи.
 +#[derive(Clone, Debug, PartialEq, Eq)]
 +pub enum Remote {
-+    /// «Моя волна». Без сидов — с настройками аккаунта, `setting…` — с этими настройками,
-+    /// станция ротора (`activity:workout`, `mood:calm`, `genre:rock`) — волна по ней.
++    /// «Моя волна». Без сидов — сброс настроек, как «Сбросить настройки Моей волны»;
++    /// `setting…` — с этими настройками; станция ротора (`activity:workout`, `mood:calm`,
++    /// `genre:rock`) — волна по ней, вместе с настройками `setting…`, если они тоже есть.
 +    Wave(Vec<String>),
 +    /// «Мне нравится» с первого трека.
 +    Liked,
 +    /// Лайк текущего трека: поставить (`Some(true)`), снять (`Some(false)`) или переключить.
 +    Like(Option<bool>),
++    /// Напечатать настройки волны JSON-ом (`settings_json`) с названиями на этом языке.
++    WaveSettings(String),
++    /// Показать окно с открытым листом «Настроить Мою волну».
++    ShowWaveSettings,
 +}
++
++/// Ответ второму запуску: код выхода и текст (код 0 — в stdout, иначе в stderr).
++pub type Reply = Box<dyn FnOnce(i32, String) + Send>;
 +
 +impl Remote {
 +    /// Разобрать аргументы запуска без имени программы. Команды нет — `Ok(None)`.
 +    pub fn parse<S: AsRef<str>>(args: impl IntoIterator<Item = S>) -> Result<Option<Self>, String> {
-+        let mut args = args.into_iter();
++        let mut args = args.into_iter().map(|s| s.as_ref().trim().to_string()).peekable();
 +        while let Some(arg) = args.next() {
-+            let cmd = match arg.as_ref().trim() {
-+                "--wave" => Remote::Wave(seeds(args.by_ref().map(|s| s.as_ref().trim().to_string()).take_while(|s| !s.starts_with("--")))?),
++            // Значение команды — следующие аргументы до первого `--…`.
++            let mut value = || args.next_if(|s| !s.starts_with("--"));
++            let cmd = match arg.as_str() {
++                "--wave" => Remote::Wave(seeds(std::iter::from_fn(value))?),
 +                "--liked" => Remote::Liked,
 +                "--like" => Remote::Like(Some(true)),
 +                "--unlike" => Remote::Like(Some(false)),
 +                "--toggle-like" => Remote::Like(None),
++                "--wave-settings" => match value() {
++                    None => Remote::WaveSettings(env_lang()),
++                    Some(l) if l == "ru" || l == "en" => Remote::WaveSettings(l),
++                    Some(l) => return Err(format!("язык «{l}» не поддерживается, нужен ru или en")),
++                },
++                "--show" => match value().as_deref() {
++                    Some("wave-settings") => Remote::ShowWaveSettings,
++                    // Просто `--show` — то же, что запуск без команды: показать окно.
++                    None => continue,
++                    Some(what) => return Err(format!("непонятно, что показать: «{what}», есть только wave-settings")),
++                },
 +                _ => continue,
 +            };
 +            return Ok(Some(cmd));
@@ -474,8 +762,29 @@ index 0000000..2641f8b
 +            Remote::Like(Some(true)) => vec!["--like".into()],
 +            Remote::Like(Some(false)) => vec!["--unlike".into()],
 +            Remote::Like(None) => vec!["--toggle-like".into()],
++            Remote::WaveSettings(lang) => vec!["--wave-settings".into(), lang.clone()],
++            Remote::ShowWaveSettings => vec!["--show".into(), "wave-settings".into()],
 +        }
 +    }
++}
++
++/// Язык названий для `--wave-settings` по локали (`LC_ALL`, `LC_MESSAGES`, `LANG`): ru или en.
++fn env_lang() -> String {
++    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty());
++    if locale.is_some_and(|l| l.starts_with("ru")) { "ru" } else { "en" }.into()
++}
++
++/// Ответ строкой для сокета: код, перевод строки, текст.
++#[cfg_attr(windows, allow(dead_code))]
++pub fn reply_encode(code: i32, text: &str) -> String {
++    format!("{code}\n{text}")
++}
++
++/// Ответ работающего экземпляра. Пустой (команда без ответа, старая версия) — код 0.
++#[cfg_attr(windows, allow(dead_code))]
++pub fn reply_decode(reply: &str) -> (i32, &str) {
++    let (code, text) = reply.split_once('\n').unwrap_or((reply, ""));
++    (code.trim().parse().unwrap_or(0), text)
 +}
 +
 +/// Сиды через пробел или запятую. Сид — `тип:значение` из латиницы, цифр и `-_.`:
@@ -496,17 +805,91 @@ index 0000000..2641f8b
 +    Ok(out)
 +}
 +
++/// Сверить сиды со списком настроек с сервера. Неизвестное значение `setting…` — ошибка: сервер
++/// молча отбросил бы его и сбросил настройки волны. «Любое» (`unspecified`) выкидывается, как в окне.
++/// Станции (`activity:…`, `genre:rock`, `artist:ID`) — не настройки, их не проверяем.
++pub fn check_seeds(seeds: &[String], groups: &[WaveSettingGroup]) -> Result<Vec<String>, String> {
++    let options = || groups.iter().flat_map(|g| &g.options);
++    let kind = |s: &str| s.split(':').next().unwrap_or_default().to_string();
++    let mut out: Vec<String> = Vec::new();
++    for s in seeds {
++        match options().find(|o| &o.seed == s) {
++            Some(o) if o.any => {}
++            Some(_) if s.starts_with("setting") && out.iter().any(|o| kind(o) == kind(s)) => {
++                return Err(format!("у {} можно выбрать только одно значение", kind(s)));
++            }
++            Some(_) => out.push(s.clone()),
++            None if s.starts_with("setting") => {
++                let known: Vec<&str> = options().filter(|o| !o.any && kind(&o.seed) == kind(s)).map(|o| o.seed.as_str()).collect();
++                return Err(if known.is_empty() {
++                    format!("нет такой настройки волны: «{s}»")
++                } else {
++                    format!("нет такого значения: «{s}», есть {}", known.join(", "))
++                });
++            }
++            None => out.push(s.clone()),
++        }
++    }
++    Ok(out)
++}
++
 +/// Станция волны: первый сид, который не настройка. `None` — «Моя волна» с настройками `setting…`.
 +pub fn wave_station(seeds: &[String]) -> Option<&str> {
 +    seeds.iter().map(String::as_str).find(|s| !s.starts_with("setting"))
 +}
 +
++/// Настройки волны для виджета: группы с вариантами и выбранное сейчас (сиды последней волны,
++/// которые есть в списке). `id` группы — из сида (`settingMoodEnergy` → `moodEnergy`), у занятий
++/// `activity`: названия этой группы сервер не присылает.
++pub fn settings_json(groups: &[WaveSettingGroup], last: &[String], lang: &str) -> String {
++    let groups: Vec<_> = groups
++        .iter()
++        .map(|g| {
++            let mut kind = g.options.first().and_then(|o| o.seed.strip_prefix("setting")?.split(':').next()).unwrap_or_default().chars();
++            let id = match kind.next() {
++                Some(first) => first.to_lowercase().chain(kind).collect(),
++                None => "activity".to_string(),
++            };
++            // «Под занятие» оригинал подписывает по-английски «By activity».
++            let title = if id == "activity" && lang != "ru" { "By activity".to_string() } else { g.name.clone() };
++            let options: Vec<_> = g.options.iter().map(|o| json!({ "seed": o.seed, "title": o.name, "unspecified": o.any })).collect();
++            json!({ "id": id, "title": title, "options": options })
++        })
++        .collect();
++    let listed = |seed: &str| groups.iter().filter_map(|g| g["options"].as_array()).flatten().any(|o| o["seed"] == seed);
++    let current: Vec<&String> = last.iter().filter(|s| listed(s)).collect();
++    json!({ "groups": groups, "current": current }).to_string()
++}
++
 +#[cfg(test)]
 +mod tests {
 +    use super::Remote;
++    use yamusic_core::api::types::{WaveSettingGroup, WaveSettingOption};
 +
 +    fn wave(seeds: &[&str]) -> Option<Remote> {
-+        Some(Remote::Wave(seeds.iter().map(|s| s.to_string()).collect()))
++        Some(Remote::Wave(strings(seeds)))
++    }
++
++    fn strings(s: &[&str]) -> Vec<String> {
++        s.iter().map(|s| s.to_string()).collect()
++    }
++
++    fn groups() -> Vec<WaveSettingGroup> {
++        let group = |name: &str, options: &[(&str, &str, bool)]| WaveSettingGroup {
++            name: name.into(),
++            options: options
++                .iter()
++                .map(|(seed, name, any)| WaveSettingOption { name: name.to_string(), seed: seed.to_string(), image: None, any: *any })
++                .collect(),
++        };
++        vec![
++            group("Под занятие", &[("activity:workout", "Тренируюсь", false), ("genre:dance", "Танцую", false)]),
++            group(
++                "Под настроение",
++                &[("settingMoodEnergy:calm", "Спокойное", false), ("settingMoodEnergy:sad", "Грустное", false), ("settingMoodEnergy:all", "Любое", true)],
++            ),
++            group("По языку", &[("settingLanguage:russian", "Русский", false), ("settingLanguage:any", "Любой", true)]),
++        ]
 +    }
 +
 +    #[test]
@@ -514,19 +897,25 @@ index 0000000..2641f8b
 +        assert_eq!(Remote::parse(["--wave"]), Ok(wave(&[])));
 +        assert_eq!(Remote::parse(["--wave", "settingMoodEnergy:calm,settingLanguage:russian"]), Ok(wave(&["settingMoodEnergy:calm", "settingLanguage:russian"])));
 +        assert_eq!(Remote::parse(["--wave", "user:onyourwave", "activity:workout", "--tray"]), Ok(wave(&["activity:workout"])));
++        assert_eq!(Remote::parse(["--wave", "--liked"]), Ok(wave(&[])));
 +        assert_eq!(Remote::parse(["--tray", "--liked"]), Ok(Some(Remote::Liked)));
 +        assert_eq!(Remote::parse(["--like"]), Ok(Some(Remote::Like(Some(true)))));
 +        assert_eq!(Remote::parse(["--unlike"]), Ok(Some(Remote::Like(Some(false)))));
 +        assert_eq!(Remote::parse(["--toggle-like"]), Ok(Some(Remote::Like(None))));
++        assert_eq!(Remote::parse(["--wave-settings", "en"]), Ok(Some(Remote::WaveSettings("en".into()))));
++        assert_eq!(Remote::parse(["--show", "wave-settings"]), Ok(Some(Remote::ShowWaveSettings)));
++        assert_eq!(Remote::parse(["--show"]), Ok(None));
 +        assert_eq!(Remote::parse(["--after-update"]), Ok(None));
 +        assert_eq!(Remote::parse(Vec::<String>::new()), Ok(None));
 +    }
 +
 +    #[test]
-+    fn rejects_bad_seeds() {
++    fn rejects_bad_args() {
 +        assert!(Remote::parse(["--wave", "calm"]).is_err());
 +        assert!(Remote::parse(["--wave", "mood:calm/../x"]).is_err());
 +        assert!(Remote::parse(["--wave", "mood:calm\n--liked"]).is_err());
++        assert!(Remote::parse(["--wave-settings", "de"]).is_err());
++        assert!(Remote::parse(["--show", "queue"]).is_err());
 +    }
 +
 +    #[test]
@@ -534,18 +923,50 @@ index 0000000..2641f8b
 +        for r in [wave(&[]), wave(&["settingDiversity:favorite", "settingMoodEnergy:fun"]), wave(&["activity:road-trip"])] {
 +            assert_eq!(Remote::decode(&r.clone().unwrap().encode()), r);
 +        }
-+        for r in [Remote::Liked, Remote::Like(Some(true)), Remote::Like(Some(false)), Remote::Like(None)] {
++        for r in [
++            Remote::Liked,
++            Remote::Like(Some(true)),
++            Remote::Like(Some(false)),
++            Remote::Like(None),
++            Remote::WaveSettings("ru".into()),
++            Remote::ShowWaveSettings,
++        ] {
 +            assert_eq!(Remote::decode(&r.encode()), Some(r));
 +        }
 +        assert_eq!(Remote::decode("show"), None);
++        assert_eq!(super::reply_decode(&super::reply_encode(2, "нет такого")), (2, "нет такого"));
++        assert_eq!(super::reply_decode(""), (0, ""));
++    }
++
++    #[test]
++    fn checks_seeds_against_server() {
++        let g = groups();
++        let check = |s: &[&str]| super::check_seeds(&strings(s), &g);
++        assert_eq!(check(&["settingMoodEnergy:calm", "settingLanguage:any"]), Ok(strings(&["settingMoodEnergy:calm"])));
++        assert_eq!(check(&["settingMoodEnergy:all"]), Ok(vec![]));
++        assert_eq!(check(&["activity:workout", "settingLanguage:russian"]), Ok(strings(&["activity:workout", "settingLanguage:russian"])));
++        assert_eq!(check(&["genre:rock"]), Ok(strings(&["genre:rock"])));
++        assert!(check(&["settingMoodEnergy:zzz"]).is_err_and(|e| e.contains("settingMoodEnergy:calm, settingMoodEnergy:sad")));
++        assert!(check(&["settingTempo:fast"]).is_err());
++        assert!(check(&["settingMoodEnergy:calm", "settingMoodEnergy:sad"]).is_err());
++    }
++
++    #[test]
++    fn settings_json_for_widget() {
++        let last = strings(&["user:onyourwave", "settingMoodEnergy:calm"]);
++        let v: serde_json::Value = serde_json::from_str(&super::settings_json(&groups(), &last, "en")).unwrap();
++        assert_eq!(v["groups"][0]["id"], "activity");
++        assert_eq!(v["groups"][0]["title"], "By activity");
++        assert_eq!(v["groups"][1]["id"], "moodEnergy");
++        assert_eq!(v["groups"][1]["options"][2], serde_json::json!({ "seed": "settingMoodEnergy:all", "title": "Любое", "unspecified": true }));
++        assert_eq!(v["current"], serde_json::json!(["settingMoodEnergy:calm"]));
 +    }
 +
 +    #[test]
 +    fn wave_station() {
-+        let seeds = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-+        assert_eq!(super::wave_station(&seeds(&[])), None);
-+        assert_eq!(super::wave_station(&seeds(&["settingMoodEnergy:calm"])), None);
-+        assert_eq!(super::wave_station(&seeds(&["settingMoodEnergy:calm", "activity:workout"])), Some("activity:workout"));
++        assert_eq!(super::wave_station(&strings(&[])), None);
++        assert_eq!(super::wave_station(&strings(&["settingMoodEnergy:calm"])), None);
++        assert_eq!(super::wave_station(&strings(&["settingMoodEnergy:calm", "activity:workout"])), Some("activity:workout"));
 +    }
 +}
 -- 

@@ -4,14 +4,18 @@
 #
 # Откуда: github.com/SpolzerMod/yamusic-rs, тег v1.2.1 + patches/yamusic-rs-external-commands.patch.
 # Собирается в Docker-контейнере rust:…-slim-trixie (setup.sh → build.sh), ставится .deb-пакетом
-# yamusic-rs версии 1.2.1+dotfox1. Сам не обновляется (самообновление в клиенте только для Windows):
+# yamusic-rs версии 1.2.1+dotfox2. Сам не обновляется (самообновление в клиенте только для Windows):
 # новый релиз — поменять тег/коммит/версию в setup.sh.
 #
 # Команды (работают и при закрытом, и при открытом клиенте; второй процесс шлёт команду в сокет и выходит):
-#   yamusic-rs --wave [сиды]   «Моя волна» (settingMoodEnergy:calm, activity:workout, genre:rock, …)
+#   yamusic-rs --wave [сиды]   «Моя волна» (settingMoodEnergy:calm, activity:workout, genre:rock, …);
+#                              без сидов — сброс настроек; неизвестное значение настройки — код 2
 #   yamusic-rs --liked         «Мне нравится» с начала
 #   yamusic-rs --like | --unlike | --toggle-like
-#   MPRIS: плеер yamusic_rs, лайк текущего трека — xesam:userRating (1/0).
+#   yamusic-rs --wave-settings варианты настроек волны и выбранные сейчас, JSON (ru/en по LANG)
+#   yamusic-rs --show wave-settings   окно с листом «Настроить Мою волну»
+#   MPRIS: плеер yamusic_rs, лайк текущего трека — xesam:userRating (1/0), откуда играет —
+#   yamusic:source (wave | liked | playlist | album | artist | other) и yamusic:sourceId.
 #
 # Вход в аккаунт Яндекса — руками, один раз. Токен клиент кладёт в Secret Service (связку ключей);
 # её на машине пока нет (тот же ❓, что у bitwarden/ и claude-desktop/) → токен лежит открытым текстом
@@ -40,7 +44,7 @@
 "apt:libxcb-shm0" = "latest"
 "apt:git" = "latest"   # клон тега для сборки
 
-# Сборка и установка (идемпотентно: стоит 1.2.1+dotfox1 или новее — ничего не делает).
+# Сборка и установка (идемпотентно: стоит 1.2.1+dotfox2 или новее — ничего не делает).
 # Docker ставит модуль docker/ (тот же слой desktop). ~/.config/mise — симлинк на config/ репо.
 [bootstrap.hooks.post-packages]
 description = "yamusic-rs: своя сборка (тег + патч) в Docker → .deb, только если нет или старее"

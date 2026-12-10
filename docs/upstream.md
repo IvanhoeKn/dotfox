@@ -6,7 +6,9 @@
 
 | Проект | Что | Где у нас сейчас | Статус |
 |---|---|---|---|
-| yamusic-rs (SpolzerMod) | Внешние команды `--wave <настройки>`, `--liked`, `--like/--unlike/--toggle-like`; лайк трека в MPRIS (`xesam:userRating`) | `config/conf.d/yamusic/patches/` (сборка `1.2.1+dotfox1`) | ⏳ по правилам проекта — сначала обсуждение в Discussions → Ideas; форк Сёма делает сам |
+| yamusic-rs (SpolzerMod) | Внешние команды `--wave <настройки>` (без сидов — сброс, значения сверяются с сервером, занятие вместе с настройками), `--liked`, `--like/--unlike/--toggle-like`, `--wave-settings` (JSON для виджета), `--show wave-settings`; в MPRIS лайк (`xesam:userRating`) и источник (`yamusic:source`, `yamusic:sourceId`) | `config/conf.d/yamusic/patches/` (сборка `1.2.1+dotfox2`) | ⏳ по правилам проекта — сначала обсуждение в Discussions → Ideas; форк Сёма делает сам |
+| yamusic-rs (SpolzerMod) | Память на Linux: арена malloc на каждый `thread::spawn`, RSS растёт на ~100 МБ за 20 загрузок «Мне нравится» и не возвращается; `mallopt(M_ARENA_MAX, 2)` — рост ~10 МБ | в том же патче (`limit_malloc_arenas`) | ⏳ отдельный маленький PR или issue |
+| yamusic-rs (SpolzerMod) | Кнопка «Сбросить» у челки волны шлёт `Cmd::Wave(Source::Wave)`, а новая сессия берёт настройки из `/rotor/wave/last` — похоже, не сбрасывает (по коду; вживую проверен только тот же путь из CLI). Сброс — `Cmd::TuneWave(vec![])` | не чиним в окне; `--wave` без сидов в патче сбрасывает | ⏳ проверить в окне, потом issue |
 | Noctalia | `desktopWidget.outputName()` — плагин-виджет стола не знает, на каком он мониторе (нужно для нескольких экранов) | не делаем обход; на ноутбуке один экран | ⏳ |
 | Noctalia | IPC `panel-open launcher "/bw "` обрезает пробел в контексте, провайдер не включается | обход в niri: `wtype ' '` после открытия (`config/conf.d/niri/config.kdl`) | ⏳ баг-репорт |
 | Noctalia | Обои по теме (светлая/тёмная) — сейчас не переключаются сами | планируется хук `theme_mode_changed` (backlog п. 67) | ⏳ идея для фичи |

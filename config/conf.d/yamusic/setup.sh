@@ -6,8 +6,8 @@
 #     (тулчейн Rust на хост не ставится), ставит .deb через apt. Сборка ~17 мин на i5-13500H
 #     (lint + тесты + release с LTO); образ rust:…-slim-trixie (~1,3 ГБ) остаётся в Docker.
 #
-# Почему сами: в апстриме нет команд снаружи (--wave, --liked, --like, MPRIS userRating) для виджета
-# и горячих клавиш; патч и его описание — ~/yt-notes/research/yamusic/patch/README.md. Форка на GitHub
+# Почему сами: в апстриме нет команд снаружи (--wave, --liked, --like, --wave-settings, MPRIS userRating
+# и yamusic:source) для виджета и горячих клавиш; патч и его описание — ~/yt-notes/research/yamusic/patch/README.md. Форка на GitHub
 # пока нет (агенту нельзя создавать репозитории) — патч лежит здесь.
 #
 # Новый релиз апстрима: UPSTREAM_TAG, UPSTREAM_COMMIT (git ls-remote … refs/tags/vX.Y.Z), PKG_VERSION
@@ -18,7 +18,7 @@ set -eu
 UPSTREAM_REPO=https://github.com/SpolzerMod/yamusic-rs
 UPSTREAM_TAG=v1.2.1
 UPSTREAM_COMMIT=324e8cd6bc6d0f3d459658dcb24c106cd3c8d4fd
-PKG_VERSION=1.2.1+dotfox1   # > 1.2.1-1 официального .deb, < 1.2.2-1 следующего
+PKG_VERSION=1.2.1+dotfox2   # > 1.2.1-1 официального .deb, < 1.2.2-1 следующего
 # Официальный образ Rust (Debian 13, та же glibc, что на машине), по digest (2026-12-10, rustc 1.100.1;
 # проект требует ≥ 1.95). cargo-deb — тот же инструмент, что в CI проекта, версия зафиксирована.
 RUST_IMAGE=rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578
