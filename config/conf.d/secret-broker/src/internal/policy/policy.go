@@ -233,7 +233,8 @@ var sshExe = []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/l
 func (c *Config) Identify(chain []peer.Process) Who {
 	w := Who{Name: "unknown", Kind: "unknown"}
 	for _, p := range chain {
-		if slices.Contains(sshExe, p.ExePath()) {
+		// у sshd-session exe не прочитать (процесс не dumpable) — тогда узнаём по comm из stat
+		if slices.Contains(sshExe, p.ExePath()) || (p.Exe == "" && (p.Comm == "sshd" || p.Comm == "sshd-session")) {
 			w.ViaSSH = true
 		}
 		if base := filepath.Base(p.ExePath()); w.Terminal == "" && slices.Contains([]string{"ghostty", "kitty", "foot", "alacritty"}, base) {

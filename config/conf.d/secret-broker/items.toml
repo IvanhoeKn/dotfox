@@ -21,12 +21,12 @@ match = ["http://127.0.0.1:19090"]
 # totp → 000000), не секреты. sb-selftest — без окна (policy.toml), sb-selftest-ask — с окном:
 #   sb run --env P=sb://sb-selftest-ask/password --env C=sb://sb-selftest-ask/totp -- sh -c 'test -n "$P" && echo ok'
 [items.sb-selftest]
-title = "Проверка посредника"
+title = "sb self-test"
 ref = "selftest://"
 fields = ["password"]
 
 [items.sb-selftest-ask]
-title = "Проверка окна"
+title = "sb self-test (window)"
 ref = "selftest://"
 fields = ["username", "password", "totp"]
 

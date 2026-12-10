@@ -112,8 +112,9 @@ function onToggleDetails()
 end
 
 local function fact(label, value, color, mono)
+  -- подпись — в колонке фиксированной ширины, чтобы значения стояли ровно
   return ui.row({ gap = 12, align = "start" }, {
-    ui.label({ text = label, color = "on_surface_variant", width = 96 }),
+    ui.column({ width = 104 }, { ui.label({ text = label, color = "on_surface_variant" }) }),
     ui.label({
       text = value,
       color = color or "on_surface",
@@ -161,7 +162,8 @@ function render()
   end
 
   local facts = {}
-  local whoLine = whoTitle()
+  -- «кто» в строке фактов: имя запросчика или программа, плюс откуда (SSH / эмулятор терминала)
+  local whoLine = if req.who.known then whoTitle() else ((req.who.process and req.who.process.comm) or "?")
   if req.who.via_ssh then
     whoLine = whoLine .. " · " .. tr("who.via_ssh")
   elseif req.who.terminal ~= "" then

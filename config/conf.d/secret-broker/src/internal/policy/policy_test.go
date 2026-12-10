@@ -117,6 +117,10 @@ func TestIdentify(t *testing.T) {
 		{[]peer.Process{sb, proc(9, "/home/loom/.local/share/claude/versions/2.1.0"), proc(8, "/usr/bin/zsh"), proc(7, "/usr/lib/openssh/sshd-session"), proc(6, "/usr/sbin/sshd")}, "claude-code", "agent", true},
 		// просто ssh-сессия
 		{[]peer.Process{sb, proc(9, "/usr/bin/sh"), proc(8, "/usr/bin/zsh"), proc(7, "/usr/lib/openssh/sshd-session")}, "unknown", "remote", true},
+		// так на деле: exe у sshd-session не читается (не dumpable), остаётся comm
+		{[]peer.Process{sb, proc(9, "/usr/bin/zsh"), {PID: 7, Comm: "sshd-session"}, {PID: 6, Comm: "sshd"}}, "unknown", "remote", true},
+		// comm «sshd» при читаемом exe — не ssh (comm подделывается через prctl, exe — нет)
+		{[]peer.Process{sb, {PID: 7, Comm: "sshd", Exe: "/tmp/fake"}}, "unknown", "unknown", false},
 		// сам sb не считается: даже если бы его exe совпал с маской
 		{[]peer.Process{proc(10, "/usr/bin/make", "make", "secrets")}, "unknown", "unknown", false},
 		{[]peer.Process{sb, proc(9, "/usr/bin/sh"), proc(8, "/usr/bin/make", "make", "secrets", "MACHINE=x")}, "make-secrets", "tool", false},
