@@ -77,6 +77,47 @@
 6. Укрепление: отдельный пользователь для сейфа, приватный сокет вместо 127.0.0.1:8087; MCP через
    посредника (п. 64). TOTP — Bitwarden Premium (Сёма покупает).
 
+## Отвязка от менеджера паролей (backlog п. 88) — сделать первым
+
+Сёма: «в наших плагинах и утилитах мы не должны зависеть от реализации, потому что вдруг я через неделю
+захочу перейти на другой вариант. и что тогда?»
+
+**Цель.** Переход на другой менеджер = новый файл `backend/<имя>.go`, секция `[backends.<схема>]` в
+`policy.toml`, новые `ref` в `items.toml` и замена модуля `bitwarden/`. Ядро посредника, `sb`, окно
+одобрения, уведомления и потребители (`refs/*.refs`, VPN, агенты) не меняются. Как у профи: так
+устроены Secret Service API и драйверы `database/sql` — ядро знает интерфейс, всё про продукт отдаёт
+драйвер.
+
+Где сейчас зашит Bitwarden (2026-12-11):
+
+| Место | Сейчас | Должно быть |
+|---|---|---|
+| `src/internal/backend/backend.go` | `Backend` знает только `Name()`; комментарии «открыть Bitwarden», «bw serve» | бэкенд отдаёт описание: `Name` («Bitwarden»), `Icon` (`bitwarden`), как открыть сейф (подсказка ru/en или команда — из `policy.toml`, это настройка машины, а не код) |
+| `src/internal/broker/broker.go:238` | `NewBitwarden(...)` вызывается напрямую, `m["bw"]` | реестр: схема → фабрика (`backend.Register("bw", …)`); брокер создаёт всё, что описано в `[backends.*]` |
+| `broker.go:564` | `be := "Bitwarden"` в сводке для окна | имя и значок берутся у бэкенда записи (`Backend`, `BackendIcon` в `SummaryItem`) |
+| `broker.go:955` | `sb status` обходит `[]string{"bw","selftest"}` | обходит реестр |
+| `src/internal/policy/policy.go:123–235` | `BitwardenCfg`, разрешены только `bw://`, `selftest://` | `Backends map[string]toml.Primitive`, разбирает сам бэкенд; разрешённые схемы — из реестра |
+| `src/cmd/sb/main.go:75,81,130–131` | «Bitwarden is locked: … (Super+\\ → /bw)», «нужен Bitwarden Premium», «broker, Bitwarden …» | общий текст + описание бэкенда: «{name} закрыт: {как открыть}»; `premium_required` → нейтральный код (например `field_unavailable`), а причину пишет бэкенд в `detail` |
+| `noctalia/secret-approve/approve.luau:233` | `appIconPath("bitwarden")` | значок из запроса (`items[].backend_icon`), нет значка — глиф `lock` (запасной уже есть) |
+| `sb-notify-expired:96` | `--app Bitwarden --icon bitwarden` | из сводки (`backend`, `backend_icon`) |
+| Бинд `Super+\` в `niri/config.kdl:386–390` и `[plugin_settings."noctalia/bitwarden"]` в `noctalia/config.toml` | лежат в чужих модулях | это интерфейс самого менеджера — перенести в модуль `bitwarden/` (проверить, есть ли у установленной niri `include`; если нет — свой помеченный блок, который модуль ставит и убирает) |
+
+Можно оставить: `backend/bitwarden.go`, `[backends.bitwarden]` в `policy.toml`, ссылки `bw://` в
+`items.toml`, модуль `bitwarden/`. Это и есть «драйвер», ему положено знать продукт.
+
+**Готово, когда:**
+1. `grep -rniI 'bitwarden\|bw serve\|/bw\b' config/conf.d/secret-broker` находит только
+   `backend/bitwarden*.go`, секцию `[backends.bitwarden]` и `bw://` в `items.toml`. Снаружи —
+   только модуль `bitwarden/`.
+2. Тест с бэкендом `selftest`: имя и значок в окне, в `sb status`, в ошибке «сейф закрыт» и в
+   уведомлении берутся у него. Это проверка, что путь общий, а не `if bw`.
+3. Скриншот окна одобрения с настоящей записью — без изменений для Сёмы.
+4. Правило в `AGENTS.md` уже есть, `docs/plan.md` §6 — дополнить фразой «как сменить менеджер» (3 шага).
+
+Кто: **этот чат (задача 1)** — модули `secret-broker/` и `bitwarden/` твои. Бинды niri и
+`noctalia/config.toml` — точечно, своим блоком, предупредив задачу 3 (бар). Задача 5 (VPN) уже чистая:
+`mihomo`, `netbird`, `netguard` знают только `sb://`, заготовщик `scripts/bw-vpn-items` удалён.
+
 ## Границы
 
 Твои модули: `config/conf.d/secret-broker/`, `bitwarden/`, `1password/` (удаление — когда `make secrets`
