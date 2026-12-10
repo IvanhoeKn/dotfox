@@ -29,18 +29,12 @@ else
 	bash "$tmp/install.sh" --channel stable --non-interactive --include-desktop --no-gateway-service </dev/null
 fi
 
-# Пункт в лаунчере (Noctalia ищет .desktop): установщик его не создаёт
-if [ ! -e "$APPS/hermes-desktop.desktop" ]; then
-	mkdir -p "$APPS"
-	cat > "$APPS/hermes-desktop.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Hermes
-Comment=Hermes Agent
-Exec=$HOME/.local/bin/hermes desktop
-Icon=hermes
-Terminal=false
-Categories=Development;Utility;
-StartupWMClass=Hermes
-EOF
+# Окно Desktop. Установщик собирает его вместе с остальным, но если сборка упала (2026-12-11: не было g++),
+# сам hermes уже стоит и повторно установщик не запустится — дособираем отдельно. Пункт в лаунчере
+# (~/.local/share/applications/com.nousresearch.hermes.desktop) кладёт сама сборка.
+if [ ! -x "$HOME/.hermes/hermes-agent/apps/desktop/release/linux-unpacked/Hermes" ]; then
+	echo "hermes: собираю окно Desktop (5–15 мин)"
+	"$HOME/.local/bin/hermes" desktop --build-only </dev/null
 fi
+# прежний самодельный пункт лаунчера — дубль того, что кладёт сборка
+rm -f "$APPS/hermes-desktop.desktop"
