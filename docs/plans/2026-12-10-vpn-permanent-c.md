@@ -47,6 +47,36 @@
 - Обнаружение, окно Firefox через отдельный прокси мимо TUN только пока «портал», эмуляция «кафе» в netns —
   по §4.7. Делается после C1–C2.
 
+## Что сделано (2026-12-10)
+
+- **C1** ✅ `netbird-agent` + пользовательская служба: уведомления «… ждёт входа» / «сессия заканчивается» с
+  кнопкой, вход и продление через демон без sudo, ссылка — в `sb web-login` или браузер. Проверено: уведомления
+  на экране, кнопка жива и из истории.
+- **C2** ✅ `netguard status --json` (файл `/run/netguard/status.json`, пишет `netguard-watch` раз в 10 с; читать
+  может любой), `netguard-notify`: одно уведомление `vpn.attention`, если красный держится 20 с. Выход «мёртв»
+  только после своей перепроверки (первая проверка mihomo после старта давала ложный красный). Проверено:
+  остановка mihomo → `attention — mihomo_down` → уведомление → норма.
+- **C3** ✅ `netguard-portal` (служба, свой пользователь, `tun.exclude-uid`, набор `portal_if` в kill switch),
+  проверка только когда VPN не достучаться, окно Firefox по кнопке «Войти в сеть», закрывается само. Эмуляция
+  «кафе» (`netguard/tests/portal-emulation.sh`) пройдена; в настоящем кафе — при случае.
+
+## Договорённость с задачей 3 (щит)
+
+`/usr/local/sbin/netguard status --json` — печатает всегда (сбой или старый файл → `state: "unknown"`):
+
+| Поле | Что |
+|---|---|
+| `state` | `normal` / `off` (Сёма выбрал «VPN выкл») / `attention` / `unknown` |
+| `reason`, `reasons` | главная причина и все: `{code, args}`; коды — `mihomo_down`, `killswitch_off`, `portal`, `no_exits_configured`, `exit_not_loaded`, `no_exit`, `dns_unreachable`, `conflict` (`a`, `b`, `cidr`), `netbird_login` (`id`) |
+| `action` | кнопка в поповере: `portal_login`, `netbird_login`, `open_settings` или `null` |
+| `tunnels` | выходы VPN (`vpn:<имя>`, `state` up/down, `latency_ms`, `selected`) и NetBird (`netbird:<id>`, `state` up/connecting/login_required/down/unknown, `session_expires_at`) |
+| `killswitch`, `dns.ok`, `portal`, `portal_login` | `hard`/`off`; DNS жив; страница входа в Wi-Fi и прокси окна |
+| `conflicts` | пересечения из реестра |
+
+Кнопки щита: вход в NetBird — `netbird-agent login <id>` (id без `netbird:`); «Войти в сеть» — пока через
+уведомление (`netguard notify` открывает окно); отдельная команда для щита — по запросу задачи 3. Тексты — по
+кодам, переводит щит (готовые ru/en есть в `netguard` → `TEXT`, можно взять оттуда).
+
 ## Зависимости
 
 | Кто | Что | Пока нет |
