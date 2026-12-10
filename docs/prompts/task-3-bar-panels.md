@@ -46,6 +46,11 @@
   ui/ux там просто ужас» (Wi-Fi панель, лаг статуса). Свои панели — плагином Noctalia.
 - Галереи: `~/yt-notes/gallery/bars/` (снимки бара и центра), `widgets2/`, `type-icons/`.
 - Исследование мониторов (п. 48, **не твоё**, позже): `docs/research/monitors/`.
+- **От задачи 1 (2026-12-11, п. 88):** `Super+\` (Bitwarden в лаунчере, `/bw`) больше не в
+  `niri/config.kdl` — его кладёт модуль `bitwarden/` в `~/.config/niri/passwords.kdl` (niri подключает
+  `include optional=true`). `[plugin_settings."noctalia/bitwarden"]` переехал из `noctalia/config.toml`
+  в `bitwarden/noctalia.toml` (→ `~/.config/noctalia/bitwarden.toml`, Noctalia сливает все `*.toml`).
+  В `[plugins] enabled` строка осталась (массивы между файлами не сливаются). Не возвращай их обратно.
 
 ## Как показывать
 
