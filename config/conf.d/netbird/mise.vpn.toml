@@ -74,7 +74,7 @@ exec_start = "/usr/local/bin/netbird-agent watch"
 restart = "on-failure"
 wanted_by = ["graphical-session.target"]
 
-# Адреса серверов управления из Битвардена (только при make secrets) → /etc/netguard/netbird.env.
+# Адреса серверов управления из менеджера паролей (только при make secrets) → /etc/netguard/netbird.env.
 [bootstrap.hooks.post-packages]
-description = "netbird: адреса серверов из Битвардена"
+description = "netbird: адреса серверов из менеджера паролей"
 run = 'sh "$HOME/.config/mise/conf.d/netbird/setup.sh"'

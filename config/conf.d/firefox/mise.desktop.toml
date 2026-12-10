@@ -1,4 +1,4 @@
-# Firefox — из APT Mozilla (не Flatpak: иначе не работает интеграция с 1Password).
+# Firefox — из APT Mozilla (не Flatpak: в песочнице расширение менеджера паролей не связывается с его приложением).
 [bootstrap.apt.sources.mozilla]
 uris = "https://packages.mozilla.org/apt"
 suites = "mozilla"

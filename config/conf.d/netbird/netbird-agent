@@ -6,7 +6,7 @@
   netbird-agent login <id>       то, что делает кнопка (и щит, задача 3): вход или продление, ссылка — в окно входа
   netbird-agent status [--json]  состояние экземпляров (для щита)
 
-Экземпляры — /etc/netguard/netbird.toml (из репо), адреса серверов — /etc/netguard/netbird.env (Битварден,
+Экземпляры — /etc/netguard/netbird.toml (из репо), адреса серверов — /etc/netguard/netbird.env (менеджер паролей,
 make secrets). Всё делает сам демон NetBird 0.85: он пускает пользователя сессии к входу без sudo, сам решает,
 когда предупредить об истечении сессии (события session_warning за 10 и 2 мин), продлевает сессию без разрыва
 туннеля (`netbird login --extend`). Агент про Keycloak и «дом/работу» ничего не знает: ссылку входа открывает
@@ -43,7 +43,7 @@ TEXT = {
         "failed.title": "{name}: вход не завершён",
         "failed.body": "Ссылка для входа устарела или вход отменён. Попробуй ещё раз.",
         "nourl.title": "{name}: нет адреса сервера",
-        "nourl.body": "Адрес сервера берётся из Битвардена. Добавь его и запусти make secrets.",
+        "nourl.body": "Адрес сервера берётся из менеджера паролей. Добавь его и запусти make secrets.",
     },
     "en": {
         "name.work": "Work NetBird",
@@ -57,7 +57,7 @@ TEXT = {
         "failed.title": "{name}: sign-in not finished",
         "failed.body": "The sign-in link expired or the sign-in was cancelled. Try again.",
         "nourl.title": "{name}: no server address",
-        "nourl.body": "The server address comes from Bitwarden. Add it and run make secrets.",
+        "nourl.body": "The server address comes from the password manager. Add it and run make secrets.",
     },
 }
 

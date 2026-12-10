@@ -55,20 +55,19 @@ func TestParseEnvFile(t *testing.T) {
 MIHOMO_API_SECRET=sb://mihomo-api/password
 
 export KC_OTP="sb://keycloak-corp/totp"
-OLD=op://Personal/old/password
-# MIHOMO_VPN_PROXIES=op://Personal/mihomo-vpn-proxies/notesPlain
+# OLD=op://Personal/old/password
 `
-	pairs, skipped, err := ParseEnvFile(strings.NewReader(in))
+	pairs, err := ParseEnvFile(strings.NewReader(in))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(pairs) != 2 || pairs[1].Name != "KC_OTP" || pairs[1].Ref.Field != "totp" {
 		t.Fatalf("pairs = %v", pairs)
 	}
-	if len(skipped) != 1 || skipped[0] != "OLD" {
-		t.Fatalf("skipped = %v", skipped)
-	}
-	if _, _, err := ParseEnvFile(strings.NewReader("X=garbage\n")); err == nil {
-		t.Fatal("want error for unknown scheme")
+	// ссылки мимо посредника (схемы конкретных менеджеров) — ошибка, а не тихий пропуск
+	for _, in := range []string{"X=garbage\n", "OLD=op://Personal/old/password\n", "B=bw://item\n"} {
+		if _, err := ParseEnvFile(strings.NewReader(in)); err == nil {
+			t.Fatalf("%q: want error", in)
+		}
 	}
 }

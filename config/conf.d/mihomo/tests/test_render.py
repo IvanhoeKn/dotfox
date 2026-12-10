@@ -35,7 +35,7 @@ PersistentKeepalive = 25
 """
 
 BASE = """dns:
-  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]   # @render:dns — DNS из Битвардена (vpn-dns)
+  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]   # @render:dns — DNS из менеджера паролей (vpn-dns)
 proxy-groups:
   - name: VPN-only
     proxies: [REJECT, VPN]   # @render:vpn-only

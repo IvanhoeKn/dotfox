@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""mihomo-render — секреты VPN из Битвардена в файлы mihomo и сборка итогового конфига (dotfiles, слой vpn).
+"""mihomo-render — секреты VPN из менеджера паролей в файлы mihomo и сборка итогового конфига (dotfiles, слой vpn).
 Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.2, 4.4, 4.9a. Тесты: tests/test_render.py.
 
   mihomo-render secrets    при `make secrets` (зовёт setup.sh, от пользователя, пишет через sudo):
@@ -159,7 +159,7 @@ def exits_from_env(env):
 
 
 def parse_kv(text, allowed=None):
-    """Заметка Битвардена «ключ: значение» по строке → {ключ: значение}. Строго: ключи — ровно из allowed, строка без
+    """Заметка записи менеджера паролей «ключ: значение» по строке → {ключ: значение}. Строго: ключи — ровно из allowed, строка без
     «ключ:» или незнакомый ключ (опечатка) — ошибка с именем ключа (значения в текст ошибки не попадают)."""
     out = {}
     for n, raw in enumerate((text or "").splitlines(), 1):
@@ -266,7 +266,7 @@ def cmd_secrets():
         text = render_provider(exits)
         if _sudo_read(PROVIDER) != text:
             _sudo_write(PROVIDER, text, "0640")
-            print(f"mihomo: выходы VPN из Битвардена: {', '.join(p['name'] for p in exits)}")
+            print(f"mihomo: выходы VPN из менеджера паролей: {', '.join(p['name'] for p in exits)}")
             changed = True
     try:
         dns = dns_from_env(env)
@@ -286,7 +286,7 @@ def cmd_secrets():
         text = json.dumps(dns) + "\n"
         if _sudo_read(DNS_JSON) != text:
             _sudo_write(DNS_JSON, text, "0640")
-            print("mihomo: DNS из Битвардена обновлён (vpn-dns)")
+            print("mihomo: DNS из менеджера паролей обновлён (vpn-dns)")
             changed = True
     if _sudo_read(PROVIDER) is None:                       # провайдер должен существовать всегда
         _sudo_write(PROVIDER, render_provider([]), "0640")

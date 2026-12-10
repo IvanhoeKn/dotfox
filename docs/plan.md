@@ -42,7 +42,7 @@
 | Терминал | **Ghostty**; ждём Rex (Linux-клиент планируется в 2027) | ✅ |
 | Шелл | **zsh без фреймворков** (без oh-my-zsh), только нужное | ✅ |
 | Браузеры | **Firefox** на каждый день + **LibreWolf** для приватности | ✅ |
-| Менеджер паролей | **1Password** | 🟡 тонкости позже |
+| Менеджер паролей | **Bitwarden**; свои утилиты — только через посредника `sb` (ссылки `sb://`), менеджер — сменный бэкенд | ✅ |
 | Корпоративная сеть | **NetBird** (рабочий аккаунт) | ✅ |
 | Домашняя сеть | **NetBird** (свой отдельный аккаунт), одновременно с рабочим | ✅ схема выбрана |
 | VPN / обход | **Amnezia** (свой сервер, протокол AmneziaWG) | ✅ |
@@ -57,6 +57,8 @@
 - **NixOS**: предлагали, не выбран (высокий порог входа).
 - **Hyprland**: сыроват, обновления ломают конфиги (переход на Lua в 0.55).
 - **Готовые сборки** (Omarchy, Zirconium, DMS one-liner): хочется своё.
+- **1Password** (2026-12-11): остановились на Bitwarden; модуль `1password/`, ссылки `op://` и бинд Quick Access
+  удалены из репо и с `segfault`. Его всплывающие окна остаются образцом для посредника секретов (§6).
 
 ---
 
@@ -106,7 +108,7 @@ dotfiles/
         │               mise.work-laptop.toml  work-laptop.kdl
         │               mise.vivobook.toml     vivobook.kdl
         │               mise.nvidia.toml       nvidia-gpu.kdl  nvidia-vram-profile.json
-        ├── noctalia/  ghostty/  firefox/  1password/  …     # так же
+        ├── noctalia/  ghostty/  firefox/  bitwarden/  …     # так же
         ├── nvidia/     mise.nvidia.toml                   # драйвер NVIDIA (niri под NVIDIA — в niri/mise.nvidia.toml)
         └── netbird/    mise.desktop.toml  mise.work.toml
 ```
@@ -134,14 +136,14 @@ vivobook    = ["desktop", "asus", "intel-gpu", "work", "vivobook"]
 | Слой | Смысл |
 |---|---|
 | (без пометки) | нужно любой машине: zsh, git, CLI |
-| `desktop` | графика: niri, Noctalia, Ghostty, браузеры, 1Password, NetBird-клиент |
+| `desktop` | графика: niri, Noctalia, Ghostty, браузеры, Bitwarden, NetBird-клиент |
 | `asus`, `intel-gpu`, `nvidia` | железо: драйверы, VA-API, прошивки, лимит заряда и куски конфигов программ под это железо (правило — в разделе 3, «Железо ноутбуков») |
 | `work` | «на этой машине есть рабочее»: рабочий NetBird, AR-токен, kubelogin, рабочий git. Включён **на обоих** ноутбуках, личное стоит везде |
 | `work-laptop`, `vivobook` | конкретная машина: её экран и мониторы, тачпад и т. п. |
 
 Работа и личное на одной машине разделяются самими программами: git —
 `includeIf "gitdir:~/work/"` (рабочая почта только в репо под `~/work/`), браузер — профили,
-1Password — два аккаунта.
+секреты — записи в менеджере паролей через `sb://` (свои для каждого слоя работы).
 
 **Как отличия доходят до программы** (пример niri): общий `config.kdl` содержит
 `include optional=true "~/.config/niri/host.kdl"`, а `niri/mise.work-laptop.toml` кладёт
@@ -201,12 +203,12 @@ make secrets
 
 | Что | Где хранится | Куда попадает |
 |---|---|---|
-| AR-токен для Gradle | поле в 1Password | `~/.gradle/gradle.properties` (0600). ⚠️ открытым текстом на диске без шифрования; позже попробовать 1Password Environments (FIFO `.env`, на диске нет) |
-| Конфиг AmneziaWG | Secure Note в 1Password | файл конфига (0600) |
-| Адрес NetBird и прочее приватное | поле в 1Password | конфиг / systemd-сервис |
+| AR-токен для Gradle | запись в менеджере паролей (`sb://`) | `~/.gradle/gradle.properties` (0600). ⚠️ открытым текстом на диске без шифрования; позже — выдача посредником по запросу, без файла |
+| Конфиг AmneziaWG | заметка записи в папке VPN (`sb://awg-home/notes`) | провайдер mihomo (0640) |
+| Адрес NetBird и прочее приватное | заметка записи (`ключ: значение`) | конфиг / systemd-сервис |
 | Обычные энвы | в репо (`conf.d/zsh/env.zsh`) | симлинк |
 
-Вход в NetBird (SSO), первый вход в 1Password и Telegram остаются ручными, один раз на машину.
+Первый вход в менеджер паролей и Telegram остаются ручными, один раз на машину; вход в NetBird — по кнопке (`netbird-agent`).
 
 ### 2.3 Общие правила mise
 
@@ -328,7 +330,7 @@ fingerprint = "20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115"   # ключ �
 | Telegram | официальный архив с telegram.org в `~/.local/opt/Telegram`, дальше обновляется сам (в Debian 13 только 5.7.2 в backports; Flatpak не используем) — `config/conf.d/telegram/` |
 | Claude Desktop | официальный APT Anthropic (Linux beta), отпечаток ключа `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`; глобальную горячую клавишу вешаем в niri |
 | Hermes Desktop | `install.sh` + `hermes desktop`, подключается к Hermes на сервере (Settings → Gateways) |
-| 1Password | официальный APT (см. раздел 6) |
+| Bitwarden | `.deb` и CLI `bw` с GitHub (sha256), см. раздел 6 |
 | Steam (по желанию) | Flatpak `com.valvesoftware.Steam` (свой свежий Mesa, без i386 в системе); игры через Proton; X11-игры через xwayland-satellite (niri запускает сам), проблемные через `gamescope` (trixie-backports) или `PROTON_ENABLE_WAYLAND=1` на Proton-GE; `mangohud`, `gamemode` из apt |
 
 ---
@@ -462,7 +464,7 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 | | Firefox | LibreWolf |
 |---|---|---|
 | Роль | каждый день | приватность, «резать всё», подмена часового пояса |
-| Откуда | APT Mozilla (`packages.mozilla.org`), **не Flatpak**, иначе не работает интеграция с 1Password | `repo.librewolf.net` (тот же репо, что даёт `extrepo`, но прописан напрямую `[bootstrap.apt.sources]` с отпечатком, без пакета extrepo), отпечаток ключа `662E3CDD6FE329002D0CA5BB40339DD82B12EF16` |
+| Откуда | APT Mozilla (`packages.mozilla.org`), **не Flatpak**, иначе расширение менеджера паролей не связывается с его приложением | `repo.librewolf.net` (тот же репо, что даёт `extrepo`, но прописан напрямую `[bootstrap.apt.sources]` с отпечатком, без пакета extrepo), отпечаток ключа `662E3CDD6FE329002D0CA5BB40339DD82B12EF16` |
 | Профили | раздельные | раздельные |
 
 - В LibreWolf `resistFingerprinting` по умолчанию **всегда отдаёт UTC**.
@@ -482,9 +484,11 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 («куча всего навалено»), но **его всплывающие окна — образец**: Quick Access, одобрение доступа CLI
 (polkit-окно «кто просит»), окно SSH-агента. Их повторяем поверх Bitwarden своим посредником —
 исследование и проект: backlog п. 65, `~/yt-notes/research/secret-broker/`.
-Модули не привязаны к менеджеру: в `config/refs/*.refs` ссылки `sb://<запись>/<поле>`, запись → Bitwarden
-в `secret-broker/items.toml` (§2.2); старые `op://` пока работают через `op run`. 1Password остаётся
-установленным, пока в refs есть `op://`, и для сравнения поведения окон; потом модуль удаляется.
+**Правило (Сёма, 2026-12-11): свои утилиты и плагины не зависят от менеджера паролей.** Секреты берутся
+только через посредника `sb`: в `config/refs/*.refs` и в коде — ссылки `sb://<запись>/<поле>`, а в каком
+менеджере лежит запись, знает одно место — `secret-broker/items.toml` (§2.2). Сменить менеджер = новый
+бэкенд посредника и модуль приложения вместо `bitwarden/`, потребители не меняются. Тексты для человека
+говорят «менеджер паролей», а не имя продукта. 1Password удалён (2026-12-11), `op://` больше нет.
 
 **Посредник секретов — MVP сделан (2026-12-10, backlog п. 65).** `secret-brokerd` + `sb` (Go, один
 бинарник, сборка в Docker из `secret-broker/src`), служба сессии, сокет `$XDG_RUNTIME_DIR/secret-broker/sock`.
@@ -498,7 +502,9 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 Дальше: свой `bw serve` у брокера на сокете под отдельным пользователем, политика в `/etc`, polkit для
 важного (фаза 5), Quick fill (фаза 2).
 
-### 6.1 1Password (справочно)
+### 6.1 1Password (справочно, удалён 2026-12-11)
+
+> Не стоит и в репо его нет. Ниже — что выяснили, пока сравнивали: цена, механика окон, сценарии Keycloak.
 
 **Цена:** Individual — $2.99 в месяц при оплате за год, **около $36 за первый год** (промо,
 при покупке на 1password.com). Дальше **$3.99 в месяц, около $48 в год**. Есть пробный период
@@ -511,7 +517,7 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 - политика debsig: `/etc/debsig/policies/AC2D62742012EA22/1password.pol`.
 
 Пакет `1password` в postinst сам переписывает `/etc/apt/sources.list.d/1password.sources` при каждом
-обновлении, поэтому модуль `config/conf.d/1password/` кладёт ровно эти файлы (байт в байт), а не
+обновлении, поэтому модуль (удалён, есть в истории git) клал ровно эти файлы (байт в байт), а не
 `[bootstrap.apt.sources]`: два источника с разным `Signed-By` ломают `apt update` целиком.
 
 SSH-агент, CLI и системная разблокировка работают **только при установке из APT**, не из
@@ -590,7 +596,7 @@ Flatpak или Snap. Quick Access вешаем на бинд niri (`1password --
 - На ноутбук переносим управление через **Share → ⋮ → «Поделиться полным доступом к серверу»**
   (ключ `vpn://`) в приложение AmneziaVPN под Linux (`.run`-инсталлятор с GitHub, для Debian 13
   нужны дополнительные xcb-библиотеки, ставим хуком mise).
-- ⚠️ **Ключ полного доступа нельзя отозвать**: храним в 1Password, даём только своим
+- ⚠️ **Ключ полного доступа нельзя отозвать**: храним в менеджере паролей, даём только своим
   устройствам. Остальным выдаём гостевые ключи, их можно отзывать.
 - Приложение Amnezia остаётся **панелью управления сервером**. Само подключение на ноутбуке
   держит маршрутизатор (раздел ниже).
@@ -609,7 +615,7 @@ Clash Verge Rev **отклонён**: слабый интерфейс, лишн�
   (`mihomo-linux-amd64-v1.19.34.deb`, 2026-11-11), версию фиксирует mise. В репозиториях Debian
   его нет. Работает как **systemd-сервис** в режиме TUN, без Tauri/Electron.
 - **Конфиг** `config.yaml` полностью в dotfiles: правила, исключения NetBird, узлы, kill switch.
-  Ключи подтягиваются из 1Password, в git не попадают.
+  Ключи подтягиваются из менеджера паролей (`sb://`), в git не попадают.
 - **Управление из бара:** Noctalia-плагин **Mihomo Control** (`mdj2812/mihomo-control`, v0.2.1).
   Виджет показывает режим и трафик; панель позволяет переключать rule / global / direct, выбирать
   сервер в группах, мерить задержку, смотреть соединения и перезапускать ядро. Есть кнопка в
@@ -670,10 +676,9 @@ Clash Party (Electron), Throne (sing-box, бывший NekoRay, старомод
 - [ ] Выбрать маршрутизатор: mihomo + Noctalia или Hiddify (раздел 7), продолжаю искать.
 - [ ] Kill switch маршрутизатора не ломает рабочий NetBird.
 - [ ] Сменить Network Range в домашнем аккаунте NetBird.
-- [ ] FIDO2-ключ для подтверждений 1Password (по желанию).
-- [ ] Политика компании: TOTP в 1Password, рабочий код на внешнем сервере.
+- [ ] FIDO2-ключ для подтверждений посредника секретов (по желанию).
+- [ ] Политика компании: корпоративный TOTP в личном менеджере паролей, рабочий код на внешнем сервере.
 - [ ] Управление VPN-серверами с поддержкой разных протоколов (раздел 7).
-- [ ] Детали 1Password: Environments, service account для серверных агентов.
 - [ ] mise на ВМ: папка conf.d без `mise.toml`; что пишет `--save-env`; `mise config ls` изнутри репо (раздел 2.3).
 - [x] Vivobook: железо собрано (`docs/hardware/vivobook.md`) — Wi-Fi MT7902 → ядро и `firmware-mediatek` из backports.
 - [ ] Vivobook перед установкой: Secure Boot, Fast Startup, ESP — на месте (BitLocker выключен, под Debian 179,8 ГБ неразмечено); разрешение экрана (1080p или 2.8K) — `niri msg outputs`; USB-Ethernet или USB-модем для установки.

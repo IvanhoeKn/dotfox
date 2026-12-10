@@ -26,8 +26,5 @@ fingerprint = "662E 3CDD 6FE3 2900 2D0C A5BB 4033 9DD8 2B12 EF16"
 # postinst пакета регистрирует librewolf в update-alternatives x-www-browser (приоритет 70). Браузер
 # по умолчанию для ссылок (xdg-open) это не меняет — он задаётся через mimeapps.list.
 #
-# 1Password в LibreWolf: приложение по умолчанию доверяет только известным браузерам. Если понадобится
-# расширение 1Password со связью с приложением — дописать `librewolf` в /etc/1password/custom_allowed_browsers.
-#
 # Пояс времени: resistFingerprinting всегда отдаёт UTC; нужный пояс — RFP выключить и запускать
 # `TZ=Europe/Berlin librewolf` (ярлыки/бинды niri — отдельная задача, docs/plan.md раздел 5).

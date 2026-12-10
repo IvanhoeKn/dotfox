@@ -58,7 +58,7 @@
   (`make install` его не делает) — скилл `noctalia-plugin-live-check`. Наведение на «Разрешить»
   красит заливку в серый — стиль кнопки Noctalia, не наш.
 - Bitwarden: приложение + `bw` + плагин `/bw` (`Super+\`), запись `mihomo-api` перенесена.
-  MCP Bitwarden установлен, не подключён (backlog п. 64). 1Password ещё стоит (уходит, п. 56).
+  MCP Bitwarden установлен, не подключён (backlog п. 64). 1Password удалён (2026-12-11).
 - Noctalia polkit-агент включён (`99c65e0`).
 
 ## Что дальше (предложи Сёме порядок, утверди)

@@ -385,11 +385,9 @@ binds {
     Mod+N hotkey-overlay-title="Do Not Disturb: Noctalia" { spawn-sh "noctalia msg notification-dnd-toggle"; }
     // Пароли: Super+\ — Bitwarden в лаунчере Noctalia (плагин noctalia/bitwarden, /bw). Не Ctrl+Shift+Space:
     // занято в IntelliJ; не Super+Shift+Space — рядом с Super+Space (раскладка).
-    // Super+Shift+\ — 1Password Quick Access (на время сравнения менеджеров, п. 61 backlog).
     // IPC обрезает пробел в контексте («/bw » → «/bw»), а провайдер включается только после пробела —
     // допечатываем его wtype'ом в уже открытый лаунчер.
     Mod+Backslash hotkey-overlay-title="Bitwarden" { spawn-sh "noctalia msg panel-open launcher /bw && sleep 0.15 && wtype ' '"; }
-    Mod+Shift+Backslash hotkey-overlay-title="1Password: Quick Access" { spawn "1password" "--quick-access"; }
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
     // Note: the entire command goes as a single argument. It's passed verbatim to `sh -c`.

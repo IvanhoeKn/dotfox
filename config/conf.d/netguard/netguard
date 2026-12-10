@@ -19,7 +19,7 @@
   2  netbird:<wt*>     рабочий NetBird: сеть интерфейса + пришедшие через него маршруты
   3  netbird:home      домашний NetBird (netstack, без интерфейса) — план B
   4  vpn:<имя>         выход VPN: только адрес сервера /32 (внутренний адрес туннеля маршрутов не создаёт)
-  5  dns               DNS машины из Битвардена (vpn-dns), /32
+  5  dns               DNS машины из менеджера паролей (vpn-dns), /32
   —  docker            пул netpool
 """
 import datetime
@@ -67,7 +67,7 @@ HOLD = 20                # с — красный должен продержат
 PROBE_EVERY = 30         # с — «сеть просит вход?», пока VPN не достучаться
 PORTAL_RECHECK = 5       # с — пока страница входа открыта: вошёл ли уже
 
-VPN_PROVIDER = "/etc/mihomo/secret/vpn.yaml"     # выходы VPN (mihomo-render, из Битвардена)
+VPN_PROVIDER = "/etc/mihomo/secret/vpn.yaml"     # выходы VPN (mihomo-render, из менеджера паролей)
 DNS_JSON = "/etc/mihomo/secret/dns.json"         # DNS машины (vpn-dns)
 
 
@@ -305,9 +305,9 @@ TEXT = {
         "portal.body": "Пока не войдёшь в сеть, VPN не подключится.",
         "portal.action": "Войти в сеть",
         "no_exits_configured.title": "Нет выходов VPN",
-        "no_exits_configured.body": "Добавь конфиг в папку VPN в Битвардене и запусти make secrets.",
+        "no_exits_configured.body": "Добавь конфиг в папку VPN в менеджере паролей и запусти make secrets.",
         "exit_not_loaded.title": "Выход VPN не загрузился",
-        "exit_not_loaded.body": "mihomo не принял конфиг из Битвардена. Подробности — в журнале mihomo.",
+        "exit_not_loaded.body": "mihomo не принял конфиг из менеджера паролей. Подробности — в журнале mihomo.",
         "no_exit.title": "Нет связи с сервером VPN",
         "no_exit.body": "Зарубежные сайты не открываются, остальные работают напрямую.",
         "dns_unreachable.title": "DNS не отвечает",
@@ -324,9 +324,9 @@ TEXT = {
         "portal.body": "The VPN connects after you sign in to the network.",
         "portal.action": "Sign in to network",
         "no_exits_configured.title": "No VPN exits",
-        "no_exits_configured.body": "Add a config to the VPN folder in Bitwarden and run make secrets.",
+        "no_exits_configured.body": "Add a config to the VPN folder in the password manager and run make secrets.",
         "exit_not_loaded.title": "VPN exit failed to load",
-        "exit_not_loaded.body": "mihomo rejected the config from Bitwarden. Details are in the mihomo log.",
+        "exit_not_loaded.body": "mihomo rejected the config from the password manager. Details are in the mihomo log.",
         "no_exit.title": "VPN server unreachable",
         "no_exit.body": "Foreign sites don't open; the rest go direct.",
         "dns_unreachable.title": "DNS not responding",
@@ -553,7 +553,7 @@ _RECHECK = {"at": 0.0}
 
 
 def mihomo_facts(api):
-    """None — mihomo не отвечает. Выходы — провайдер vpn (из Битвардена), «живой» — по его проверке задержки.
+    """None — mihomo не отвечает. Выходы — провайдер vpn (из менеджера паролей), «живой» — по его проверке задержки.
     Одна неудачная проверка — не приговор (первая после старта mihomo идёт до рукопожатия WireGuard, следующая —
     только через минуты): если живых нет, сразу перепроверяем сами (не чаще раза в PROBE_EVERY) и верим повтору."""
     if api is None:

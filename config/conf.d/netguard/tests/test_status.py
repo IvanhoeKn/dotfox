@@ -59,7 +59,7 @@ class Status(unittest.TestCase):
         self.assertEqual(s["tunnels"][0]["state"], "down")
 
     def test_exit_not_loaded(self):
-        # в Битвардене выход есть, а mihomo его не принял (группа пустая) — не тишина, а причина
+        # в менеджере паролей выход есть, а mihomo его не принял (группа пустая) — не тишина, а причина
         s = ng.compute_status(inp(mihomo=mihomo(exits=(), vpn_now=""), exits_configured=1))
         self.assertEqual(s["reason"]["code"], "exit_not_loaded")
         self.assertEqual(s["action"], "open_settings")

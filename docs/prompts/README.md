@@ -95,7 +95,7 @@
 ## Что уже есть на ноутбуке (кратко)
 
 Debian 13, ядро 7.3.4, niri + Noctalia 5.7 (polkit-агент включён), Ghostty, zsh, Firefox/LibreWolf,
-Bitwarden (основной менеджер паролей, плагин `/bw` на `Super+\`), 1Password (уходит), посредник
+Bitwarden (менеджер паролей, плагин `/bw` на `Super+\`; 1Password удалён), посредник
 секретов `sb` (MVP), Docker, Telegram, Claude Desktop/Code, yamusic-rs (своя сборка с патчем),
 mihomo с временным TUN + kill switch (до перезагрузки), NetworkManager, Wi-Fi `wlo1`.
 Палитра — `config/conf.d/noctalia/palettes/JetBrains.json` (тёмная/светлая, акцент оранжевый),

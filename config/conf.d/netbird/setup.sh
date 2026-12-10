@@ -1,5 +1,5 @@
 #!/bin/sh
-# netbird: адреса серверов управления из Битвардена → /etc/netguard/netbird.env (root:<группа Сёмы> 0640) для
+# netbird: адреса серверов управления из менеджера паролей → /etc/netguard/netbird.env (root:<группа Сёмы> 0640) для
 # netbird-agent (вход по кнопке идёт в его сессии: адрес нужен при первом входе; это его же сервер).
 # NETBIRD_WORK / NETBIRD_HOME — заметки записей netbird-work / netbird-home, строка «management_url: https://…»
 # (есть только при `make secrets`, config/refs/vpn.refs); без них файл не трогается. Значения не печатаются.
@@ -38,5 +38,5 @@ if [ -n "${NETBIRD_HOME:-}" ]; then home=$(url netbird-home "$NETBIRD_HOME") || 
 new=$(printf "NETBIRD_WORK_URL='%s'\nNETBIRD_HOME_URL='%s'\n" "$work" "$home")
 if [ "$(sudo cat "$ENVF" 2>/dev/null || true)" != "$new" ]; then
 	printf '%s\n' "$new" | sudo sh -c "umask 077; install -d -m 0755 /etc/netguard; cat > $ENVF.new && chgrp $GROUP $ENVF.new && chmod 0640 $ENVF.new && mv $ENVF.new $ENVF"
-	echo "netbird: адреса серверов обновлены из Битвардена"
+	echo "netbird: адреса серверов обновлены из менеджера паролей"
 fi

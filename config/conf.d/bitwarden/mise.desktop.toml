@@ -1,5 +1,6 @@
-# Bitwarden — приложение и CLI `bw` на тест вместо 1Password (docs/backlog.md п. 61; модуль 1password/
-# остаётся, пока менеджер не выбран). Исследование: ~/yt-notes/research/passwords/README.md.
+# Bitwarden — приложение и CLI `bw` (менеджер паролей, docs/plan.md раздел 6). Свои утилиты к нему напрямую
+# не ходят: только через посредника секретов `sb` (ссылки sb://, карта — secret-broker/items.toml), так что
+# смена менеджера = другой модуль вместо этого + items.toml. Исследование: ~/yt-notes/research/passwords/README.md.
 #
 # Откуда: у Bitwarden НЕТ APT-репозитория. Официальные форматы для Linux (bitwarden.com/help/
 # desktop-app-feature-support, 2026-12-10): AppImage, Snap, Flatpak, .deb, .rpm. Snap/Flatpak не
@@ -73,10 +74,9 @@ run = 'sh "$HOME/.config/mise/conf.d/bitwarden/setup.sh"'
 
 # Не включено (решить после теста):
 #   • SSH-агент Bitwarden (Settings → App settings → Enable SSH agent) и
-#     SSH_AUTH_SOCK=~/.bitwarden-ssh-agent.sock — сейчас агент у 1Password, два сразу не нужны.
+#     SSH_AUTH_SOCK=~/.bitwarden-ssh-agent.sock — пока ключи у ssh-agent системы.
 #   • Всплывающий поиск по Super+\: официальный плагин Noctalia `noctalia/bitwarden` (лаунчер /bw, работает
-#     через `bw serve` на 127.0.0.1:8087) + wtype для автонабора. Бинд Mod+Backslash сейчас занят
-#     1Password Quick Access (niri/config.kdl). Плюсы/минусы — в исследовании.
+#     через `bw serve` на 127.0.0.1:8087) + wtype для автонабора — сделано, Mod+Backslash (niri/config.kdl).
 #   • MCP-сервер Bitwarden (@bitwarden/mcp-server) — не ставим: даёт агенту чтение и запись всего сейфа.
 
 # MCP-сервер Bitwarden (официальный, npm) — установлен, но НИКУДА НЕ ПОДКЛЮЧЁН: даёт агенту читать, менять

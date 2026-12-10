@@ -2,7 +2,7 @@
 #   make install MACHINE=vivobook   первая установка (ставит mise, запоминает машину, bootstrap)
 #   make check                      что изменится (mise bootstrap --dry-run)
 #   make update                     git pull + bootstrap
-#   make secrets                    bootstrap с секретами по config/refs/*.refs (sb:// — посредник, op:// — 1Password)
+#   make secrets                    bootstrap с секретами по config/refs/*.refs (ссылки sb:// → посредник секретов)
 #   make forget JOB=<слой>          план зачистки слоя работы; CONFIRM=yes — выполнить
 
 MISE_VERSION := v2026.12.6

@@ -168,7 +168,7 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	var envs, files multi
 	fs.Var(&envs, "env", "NAME=sb://item/field (repeatable)")
-	fs.Var(&files, "env-file", "file with NAME=sb://item/field lines (op:// lines are skipped)")
+	fs.Var(&files, "env-file", "file with NAME=sb://item/field lines")
 	reason := fs.String("reason", "", "why (shown in the window as unverified)")
 	fs.Parse(args)
 	cmd := fs.Args()
@@ -188,15 +188,12 @@ func cmdRun(args []string) error {
 		if err != nil {
 			return err
 		}
-		ps, skipped, err := ref.ParseEnvFile(fh)
+		ps, err := ref.ParseEnvFile(fh)
 		fh.Close()
 		if err != nil {
 			return fmt.Errorf("%s: %v", f, err)
 		}
 		pairs = append(pairs, ps...)
-		if len(skipped) > 0 {
-			fmt.Fprintf(os.Stderr, tr("sb: %s: left for op: %s\n", "sb: %s: оставляю для op: %s\n"), f, strings.Join(skipped, " "))
-		}
 	}
 	path, err := exec.LookPath(cmd[0])
 	if err != nil {

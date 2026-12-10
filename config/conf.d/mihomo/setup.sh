@@ -5,10 +5,10 @@
 #   1. mihomo — официальный .deb из GitHub-релиза (в Debian и в apt-репо его нет);
 #   2. metacubexd — статика веб-панели в /usr/local/share/metacubexd (mihomo раздаёт её на :19090/ui);
 #   3. /etc/mihomo/secret.env — пароль API: из менеджера паролей при `make secrets` (MIHOMO_API_SECRET,
-#      ссылка sb://mihomo-api/password в config/refs/vpn.refs → посредник секретов → Bitwarden),
+#      ссылка sb://mihomo-api/password в config/refs/vpn.refs → посредник секретов → менеджер паролей),
 #      иначе один раз случайный, чтобы API никогда не был открыт без пароля;
 #   4. /etc/mihomo/lists/*.txt — личные списки доменов из lists/*.local.txt (не в git) или пустые заготовки;
-#   5. выходы VPN и DNS из Битвардена (только при `make secrets`) → /etc/mihomo/secret/ (mihomo-render secrets).
+#   5. выходы VPN и DNS из менеджера паролей (только при `make secrets`) → /etc/mihomo/secret/ (mihomo-render secrets).
 # Обновить mihomo/metacubexd: поменять версию и sha256 ниже (digest из GitHub API releases), прогнать bootstrap.
 set -eu
 

@@ -2,7 +2,7 @@
 # Читают: netbird-agent (вход по кнопке, состояние для щита). id — имя в командах (netbird-agent login <id>)
 # и в щите (netbird:<id>); название в уведомлениях — из переводов агента по id, иначе сам id.
 #   socket    — сокет управления демона (--daemon-addr)
-#   url_key   — переменная с адресом сервера управления в /etc/netguard/netbird.env (Битварден, make secrets)
+#   url_key   — переменная с адресом сервера управления в /etc/netguard/netbird.env (менеджер паролей, make secrets)
 #   up_flags  — что ещё передать при первом входе (netbird up)
 
 [work]   # штатная служба пакета: ядро, интерфейс wt0, маршруты и DNS от админов

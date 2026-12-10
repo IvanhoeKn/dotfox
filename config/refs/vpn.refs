@@ -1,9 +1,9 @@
 # Слой vpn: только ССЫЛКИ на секреты (сами значения — не в git). `make secrets` → scripts/secrets.sh.
-# Формат — env-файл: ИМЯ=sb://<запись>/<поле> (посредник секретов, запись → Bitwarden в
-# config/conf.d/secret-broker/items.toml) или ИМЯ=op://<vault>/<item>/<field> (1Password, пока остаётся).
+# Формат — env-файл: ИМЯ=sb://<запись>/<поле> (посредник секретов; в каком менеджере паролей лежит запись,
+# знает только config/conf.d/secret-broker/items.toml).
 #
 # `make secrets` склеивает все refs/*.refs: ссылка на несуществующую запись или пустое поле роняет весь прогон.
-# Записи VPN создаёт scripts/bw-vpn-items (папка VPN), заполняет Сёма.
+# Записи VPN (папка VPN) создаёт scripts/bw-vpn-items — заготовщик для Bitwarden, заполняет Сёма.
 #
 # Пароль API mihomo (его спрашивает metacubexd). Генерировать из букв и цифр, 32+ символа (systemd читает
 # EnvironmentFile со своими кавычками). Читает config/conf.d/mihomo/setup.sh → /etc/mihomo/secret.env (0600).

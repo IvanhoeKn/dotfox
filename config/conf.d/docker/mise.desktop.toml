@@ -22,8 +22,8 @@
 # • Подсети Docker обязаны лежать в 172.16.0.0/12: этот диапазон исключён из TUN (route-exclude-address
 #   в mihomo/config.yaml) и разрешён kill switch'ом (set lan4). Иначе хост → контейнер ушёл бы в TUN,
 #   а опубликованные порты (DNAT в 172.17.x) перехватывались бы mihomo. Поэтому daemon.json пишет
-#   netpool: один /16 из 172.16.0.0/12, свободный от списков VPN (mihomo lists/*-cidr — потом из
-#   1Password) и живых маршрутов (Wi-Fi, NetBird), кусками /24, без запасного 192.168.0.0/16 Docker'а.
+#   netpool: один /16 из 172.16.0.0/12, свободный от сетей машины и VPN (реестр netguard,
+#   /run/netguard/state.json) и живых маршрутов (Wi-Fi, NetBird), кусками /24, без запасного 192.168.0.0/16 Docker'а.
 #   Сторож netpool-watch на каждое изменение маршрутов проверяет пересечение и шлёт уведомление.
 # • Kill switch (netguard/killswitch.nft) закрывает и транзит: цепочка forward. Упал mihomo — контейнеры
 #   не выходят в интернет напрямую через MASQUERADE Docker (проверено 2026-12-10).

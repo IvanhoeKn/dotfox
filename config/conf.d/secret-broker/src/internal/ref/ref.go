@@ -1,7 +1,7 @@
 // Package ref разбирает ссылки на секреты: sb://<запись>/<поле> и строки env-файла ИМЯ=ссылка.
 //
 // sb:// — логическое имя из items.toml, не зависит от менеджера паролей. Куда оно указывает
-// (bw://…, позже op://…), знает только items.toml.
+// (bw://… или схема другого бэкенда), знает только items.toml.
 package ref
 
 import (
@@ -73,13 +73,9 @@ func ParseEnvPair(s string) (EnvPair, error) {
 	return EnvPair{Name: name, Ref: r}, nil
 }
 
-// OtherSchemes — ссылки других менеджеров: строки с ними env-файл пропускает (их разрешает
-// свой инструмент, например `op run`), а не считает ошибкой.
-var OtherSchemes = []string{"op://"}
-
-// ParseEnvFile читает env-файл (формат config/refs/*.refs): ИМЯ=ссылка, # — комментарий.
-// Возвращает пары sb:// и имена переменных со ссылками других менеджеров (skipped).
-func ParseEnvFile(r io.Reader) (pairs []EnvPair, skipped []string, err error) {
+// ParseEnvFile читает env-файл (формат config/refs/*.refs): ИМЯ=sb://…, # — комментарий.
+// Ссылок мимо посредника (схем конкретных менеджеров) в refs нет: любая другая схема — ошибка.
+func ParseEnvFile(r io.Reader) (pairs []EnvPair, err error) {
 	sc := bufio.NewScanner(r)
 	n := 0
 	for sc.Scan() {
@@ -92,23 +88,13 @@ func ParseEnvFile(r io.Reader) (pairs []EnvPair, skipped []string, err error) {
 		name, val, ok := strings.Cut(line, "=")
 		if ok {
 			val = strings.Trim(strings.TrimSpace(val), `"'`)
-			other := false
-			for _, p := range OtherSchemes {
-				if strings.HasPrefix(val, p) {
-					other = true
-				}
-			}
-			if other && envRe.MatchString(name) {
-				skipped = append(skipped, name)
-				continue
-			}
 			line = name + "=" + val
 		}
 		p, perr := ParseEnvPair(line)
 		if perr != nil {
-			return nil, nil, fmt.Errorf("строка %d: %v", n, perr)
+			return nil, fmt.Errorf("строка %d: %v", n, perr)
 		}
 		pairs = append(pairs, p)
 	}
-	return pairs, skipped, sc.Err()
+	return pairs, sc.Err()
 }
