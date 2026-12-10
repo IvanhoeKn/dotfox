@@ -235,10 +235,19 @@ index b47aa51..d7cfb1c 100644
    void layout(Renderer& renderer, float contentWidth, float bodyHeight) {
      UiPhaseScope layoutPhase(UiPhase::Layout);
 diff --git a/src/shell/control_center/tabs/notifications_tab.cpp b/src/shell/control_center/tabs/notifications_tab.cpp
-index db8b395..8621dde 100644
+index db8b395..597695f 100644
 --- a/src/shell/control_center/tabs/notifications_tab.cpp
 +++ b/src/shell/control_center/tabs/notifications_tab.cpp
-@@ -39,6 +39,7 @@
+@@ -18,6 +18,8 @@
+ #include "shell/panel/panel_manager.h"
+ #include "time/time_format.h"
+ #include "ui/builders.h"
++#include "ui/controls/context_menu.h"
++#include "ui/controls/context_menu_popup.h"
+ #include "ui/controls/flex.h"
+ #include "ui/controls/glyph.h"
+ #include "ui/controls/image.h"
+@@ -39,6 +41,7 @@
  #include <ranges>
  #include <string>
  #include <string_view>
@@ -246,7 +255,7 @@ index db8b395..8621dde 100644
  #include <unistd.h>
  #include <unordered_map>
  #include <utility>
-@@ -730,6 +731,412 @@ namespace {
+@@ -730,6 +733,463 @@ namespace {
      Renderer* m_renderer = nullptr;
    };
  
@@ -266,6 +275,21 @@ index db8b395..8621dde 100644
 +  constexpr int kCompactSummaryLines = 1;
 +  constexpr int kCompactBodyLines = 2;
 +  constexpr float kCompactGroupHeaderHeight = 26.0F;
++
++  constexpr float kCompactActionHeight = 24.0F;
++  constexpr std::size_t kCompactInlineActions = 2; // more → one "Actions" button with a menu, as on toasts
++
++  std::vector<std::pair<std::string, std::string>> compactActionList(const std::vector<std::string>& actions) {
++    std::vector<std::pair<std::string, std::string>> out;
++    for (std::size_t i = 0; i + 1 < actions.size(); i += 2) {
++      if (!actions[i].empty() && actions[i] != "default") {
++        out.emplace_back(actions[i], actions[i + 1]);
++      }
++    }
++    return out;
++  }
++
++  std::size_t compactActionCount(const std::vector<std::string>& actions) { return compactActionList(actions).size(); }
 +
 +  bool compactCardStyle(const ConfigService* config) {
 +    return config != nullptr && config->config().notification.cardStyle == "compact";
@@ -326,7 +350,7 @@ index db8b395..8621dde 100644
 +                                           m.textWidth, m.expanded ? kExpandedMaxLines : kCompactBodyLines
 +                                       );
 +    const float actionsH = showHistoryActions
-+        ? measureHistoryActionsRowHeight(renderer, entry.notification.actions, m.textWidth, scale)
++        ? (compactActionCount(entry.notification.actions) > 0 ? kCompactActionHeight * scale : 0.0F)
 +        : 0.0F;
 +    float textH = row1H;
 +    if (bodyH > 0.0F) {
@@ -466,7 +490,8 @@ index db8b395..8621dde 100644
 +        Renderer& renderer, const NotificationDisplayItem& item, const NotificationHistoryEntry& entry, float width,
 +        bool expanded, bool showHistoryActions, bool hovered, IconResolver& iconResolver,
 +        std::optional<ColorSpec> iconTint, std::function<void()> onToggleGroup, std::function<void()> onRemove,
-+        const std::function<void(uint32_t, const std::string&)>& onAction
++        const std::function<void(uint32_t, const std::string&)>& onAction,
++        const std::function<void(Node*, uint32_t, std::vector<std::pair<std::string, std::string>>)>& onMenu
 +    ) {
 +      m_renderer = &renderer;
 +      const CompactCardMetrics m =
@@ -532,24 +557,59 @@ index db8b395..8621dde 100644
 +      }
 +      m_actionsRow->setVisible(false);
 +      if (showHistoryActions && !entry.notification.actions.empty()) {
-+        const std::size_t limit = std::min(entry.notification.actions.size(), kMaxNotificationActions * 2);
-+        for (std::size_t i = 0; i + 1 < limit; i += 2) {
-+          const std::string& actionKey = entry.notification.actions[i];
-+          if (actionKey.empty() || actionKey == "default") {
-+            continue;   // the default action is the card itself
-+          }
-+          auto button = ui::button({
-+              .text = historyActionLabel(actionKey, entry.notification.actions[i + 1]),
++        auto actions = compactActionList(entry.notification.actions);
++        // The card is SurfaceContainer, the default button too: lift the pills one step so they read as buttons.
++        const auto pillPalette = [] {
++          const auto state = [](ColorRole bg, ColorRole label) {
++            return Button::ButtonStateColors{
++                .bg = colorSpecFromRole(bg), .border = clearColorSpec(), .label = colorSpecFromRole(label)
++            };
++          };
++          return Button::ButtonPalette{
++              .borderWidth = 0.0F,
++              .normal = state(ColorRole::SurfaceContainerHighest, ColorRole::OnSurface),
++              .hover = state(ColorRole::Hover, ColorRole::OnHover),
++              .pressed = state(ColorRole::Primary, ColorRole::OnPrimary),
++              .disabled = state(ColorRole::SurfaceContainerHigh, ColorRole::OnSurfaceVariant),
++          };
++        };
++        const auto pill = [this, pillPalette](std::string text) {
++          return ui::button({
++              .text = std::move(text),
 +              .fontSize = Style::fontSizeMini * m_scale,
 +              .variant = ButtonVariant::Default,
-+              .minHeight = 24.0F * m_scale,
++              .customPalette = pillPalette(),
++              .minHeight = kCompactActionHeight * m_scale,
++              .maxHeight = kCompactActionHeight * m_scale,
 +              .paddingV = 2.0F * m_scale,
 +              .paddingH = Style::spaceMd * m_scale,
-+              .styleRadius = 12.0F,
++              .styleRadius = kCompactActionHeight * 0.5F,
 +              .styleRadiusScale = m_scale,
 +          });
-+          button->setOnClick([onAction, id = entry.notification.id, key = std::string(actionKey)] {
-+            onAction(id, key);
++        };
++        if (actions.size() <= kCompactInlineActions) {
++          for (auto& [key, label] : actions) {
++            auto button = pill(historyActionLabel(key, label));
++            button->setOnClick([onAction, id = entry.notification.id, key] { onAction(id, key); });
++            m_actionsRow->addChild(std::move(button));
++          }
++        } else if (!actions.empty()) {
++          for (auto& [key, label] : actions) {
++            label = historyActionLabel(key, label);
++          }
++          auto button = pill(i18n::tr("notifications.actions.menu"));
++          button->setGlyph("chevron-down");
++          button->setGlyphSize(Style::fontSizeMini * m_scale);
++          for (const auto& child : button->children()) {   // chevron after the label
++            if (dynamic_cast<Glyph*>(child.get()) != nullptr) {
++              auto glyph = button->removeChild(child.get());
++              button->addChild(std::move(glyph));
++              break;
++            }
++          }
++          Button* anchor = button.get();
++          button->setOnClick([onMenu, anchor, id = entry.notification.id, actions = std::move(actions)] {
++            onMenu(anchor, id, actions);
 +          });
 +          m_actionsRow->addChild(std::move(button));
 +        }
@@ -659,7 +719,7 @@ index db8b395..8621dde 100644
  } // namespace
  
  class NotificationHistoryAdapter final : public VirtualListAdapter {
-@@ -783,14 +1190,52 @@ public:
+@@ -783,14 +1243,52 @@ public:
      }
      const bool expanded = m_owner.m_expandedIds.contains(entry->notification.id);
      const bool showHistoryActions = m_owner.m_notifications->hasPendingDBusClose(entry->notification.id);
@@ -713,7 +773,7 @@ index db8b395..8621dde 100644
      if (index >= m_owner.m_filtered.size() || m_owner.m_notifications == nullptr) {
        return;
      }
-@@ -827,6 +1272,41 @@ public:
+@@ -827,6 +1325,44 @@ public:
    }
  
  private:
@@ -748,14 +808,17 @@ index db8b395..8621dde 100644
 +    row->bind(
 +        renderer, displayItem, *entry, width, m_owner.m_expandedIds.contains(entry->notification.id),
 +        showHistoryActions, hovered, m_owner.m_iconResolver, m_owner.m_lastIconTint, std::move(onToggleGroup),
-+        std::move(onRemove), [this](uint32_t id, const std::string& key) { m_owner.invokeNotificationAction(id, key); }
++        std::move(onRemove), [this](uint32_t id, const std::string& key) { m_owner.invokeNotificationAction(id, key); },
++        [this](Node* anchor, uint32_t id, std::vector<std::pair<std::string, std::string>> actions) {
++          m_owner.openHistoryActionsMenu(anchor, id, std::move(actions));
++        }
 +    );
 +  }
 +
    NotificationsTab& m_owner;
    float m_scale = 1.0F;
    float m_fillOpacity = 1.0F;
-@@ -850,6 +1330,47 @@ std::unique_ptr<Flex> NotificationsTab::create() {
+@@ -850,6 +1386,47 @@ std::unique_ptr<Flex> NotificationsTab::create() {
        .gap = Style::spaceMd * scale,
    });
  
@@ -803,7 +866,7 @@ index db8b395..8621dde 100644
    tab->addChild(
        ui::segmented({
            .out = &m_filter,
-@@ -886,6 +1407,7 @@ std::unique_ptr<Flex> NotificationsTab::create() {
+@@ -886,6 +1463,7 @@ std::unique_ptr<Flex> NotificationsTab::create() {
            },
        })
    );
@@ -811,7 +874,7 @@ index db8b395..8621dde 100644
  
    m_adapter = std::make_unique<NotificationHistoryAdapter>(*this, scale, panelCardOpacity());
  
-@@ -893,7 +1415,7 @@ std::unique_ptr<Flex> NotificationsTab::create() {
+@@ -893,7 +1471,7 @@ std::unique_ptr<Flex> NotificationsTab::create() {
        ui::virtualListView({
            .out = &m_list,
            .contentScale = scale,
@@ -820,10 +883,71 @@ index db8b395..8621dde 100644
            .overscanItems = 3,
            .adapter = m_adapter.get(),
            .flexGrow = 1.0F,
-@@ -934,8 +1456,63 @@ std::unique_ptr<Flex> NotificationsTab::create() {
+@@ -934,8 +1512,124 @@ std::unique_ptr<Flex> NotificationsTab::create() {
    return tab;
  }
  
++void NotificationsTab::openHistoryActionsMenu(
++    Node* anchor, uint32_t notificationId, std::vector<std::pair<std::string, std::string>> actions
++) {
++  auto& panels = PanelManager::instance();
++  WaylandConnection* wayland = panels.wayland();
++  RenderContext* renderContext = panels.renderContext();
++  const auto parentCtx = panels.fallbackPopupParentContext();
++  if (anchor == nullptr || wayland == nullptr || renderContext == nullptr || !parentCtx.has_value()) {
++    return;
++  }
++  if (m_actionsMenuPopup == nullptr) {
++    m_actionsMenuPopup = std::make_unique<ContextMenuPopup>(*wayland, *renderContext);
++  }
++  panels.configureContextMenuPopup(*m_actionsMenuPopup);
++  std::vector<ContextMenuControlEntry> entries;
++  std::vector<std::string> keys;
++  for (auto& [key, label] : actions) {
++    entries.push_back(ContextMenuControlEntry{.id = static_cast<std::int32_t>(keys.size()), .label = label});
++    keys.push_back(key);
++  }
++  panels.beginAttachedPopup(parentCtx->surface);
++  panels.setActivePopup(m_actionsMenuPopup.get());
++  m_actionsMenuPopup->setOnActivate([this, notificationId, keys](const ContextMenuControlEntry& e) {
++    if (e.id >= 0 && static_cast<std::size_t>(e.id) < keys.size()) {
++      invokeNotificationAction(notificationId, keys[static_cast<std::size_t>(e.id)]);
++    }
++  });
++  m_actionsMenuPopup->setOnDismissed([parentSurface = parentCtx->surface] {
++    PanelManager::instance().clearActivePopup();
++    PanelManager::instance().endAttachedPopup(parentSurface);
++  });
++  float ax = 0.0F;
++  float ay = 0.0F;
++  Node::absolutePosition(anchor, ax, ay);
++  const float scale = contentScale();
++  m_actionsMenuPopup->open(ContextMenuPopupRequest{
++      .entries = std::move(entries),
++      .minMenuWidth = 150.0F * scale,
++      .maxMenuWidth = Style::menuAutoMaxWidth * scale,
++      .maxVisible = keys.size(),
++      .anchor =
++          PopupAnchorRect{
++              .x = static_cast<std::int32_t>(ax),
++              .y = static_cast<std::int32_t>(ay),
++              .width = std::max(1, static_cast<std::int32_t>(anchor->width())),
++              .height = std::max(1, static_cast<std::int32_t>(anchor->height())),
++          },
++      .parent = PopupSurfaceParent{.attach = parentCtx->attach, .output = parentCtx->output},
++      .pointerParentSurface = parentCtx->surface,
++  });
++}
++
++bool NotificationsTab::dismissTransientUi() {
++  if (m_actionsMenuPopup == nullptr || !m_actionsMenuPopup->isOpen()) {
++    return false;
++  }
++  m_actionsMenuPopup->close();
++  PanelManager::instance().clearActivePopup();
++  return true;
++}
++
 +std::optional<float> NotificationsTab::naturalContentHeight(Renderer& renderer, float width) {
 +  if (m_root == nullptr) {
 +    return std::nullopt;
@@ -884,7 +1008,7 @@ index db8b395..8621dde 100644
    const bool dndEnabled = m_notifications != nullptr && m_notifications->doNotDisturb();
    return ui::row(
        {
-@@ -966,7 +1543,7 @@ std::unique_ptr<Flex> NotificationsTab::createHeaderActions() {
+@@ -966,7 +1660,7 @@ std::unique_ptr<Flex> NotificationsTab::createHeaderActions() {
  }
  
  void NotificationsTab::doLayout(Renderer& renderer, float contentWidth, float bodyHeight) {
@@ -893,7 +1017,15 @@ index db8b395..8621dde 100644
      return;
    }
  
-@@ -1021,6 +1598,7 @@ void NotificationsTab::onClose() {
+@@ -1009,6 +1703,7 @@ void NotificationsTab::doUpdate(Renderer& renderer) {
+ }
+ 
+ void NotificationsTab::onClose() {
++  dismissTransientUi();
+   cancelFilterSlide();
+   if (m_list != nullptr) {
+     m_list->setAdapter(nullptr);
+@@ -1021,6 +1716,7 @@ void NotificationsTab::onClose() {
    m_filter = nullptr;
    m_clearAllButton = nullptr;
    m_dndButton = nullptr;
@@ -901,7 +1033,7 @@ index db8b395..8621dde 100644
    m_adapter.reset();
    m_filtered.clear();
    m_expandedIds.clear();
-@@ -1434,11 +2012,14 @@ bool NotificationsTab::refreshDataSnapshot() {
+@@ -1434,11 +2130,14 @@ bool NotificationsTab::refreshDataSnapshot() {
  }
  
  void NotificationsTab::syncDndButton() {
@@ -918,19 +1050,40 @@ index db8b395..8621dde 100644
    m_dndButton->setSelected(enabled);
    m_dndButton->setGlyph(enabled ? "bell-off" : "bell");
 diff --git a/src/shell/control_center/tabs/notifications_tab.h b/src/shell/control_center/tabs/notifications_tab.h
-index a308b32..e24bbfe 100644
+index a308b32..62967d5 100644
 --- a/src/shell/control_center/tabs/notifications_tab.h
 +++ b/src/shell/control_center/tabs/notifications_tab.h
-@@ -47,6 +47,8 @@ public:
+@@ -13,6 +13,7 @@
+ #include <optional>
+ #include <string>
+ #include <unordered_set>
++#include <utility>
+ #include <vector>
+ 
+ class NotificationManager;
+@@ -20,6 +21,8 @@ class ConfigService;
+ class CompositorPlatform;
+ struct NotificationHistoryEntry;
+ class Button;
++class ContextMenuPopup;
++class Node;
+ class Segmented;
+ class VirtualListView;
+ class Label;
+@@ -47,6 +50,12 @@ public:
  
    std::unique_ptr<Flex> create() override;
    std::unique_ptr<Flex> createHeaderActions() override;
 +  [[nodiscard]] bool quietHeader() const override { return minimalHeader(); }
 +  [[nodiscard]] std::optional<float> naturalContentHeight(Renderer& renderer, float width) override;
++  bool dismissTransientUi() override;
++  void openHistoryActionsMenu(
++      Node* anchor, uint32_t notificationId, std::vector<std::pair<std::string, std::string>> actions
++  );
    void onClose() override;
    bool handleKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
  
-@@ -65,6 +67,8 @@ private:
+@@ -65,6 +74,8 @@ private:
    void invokeNotificationAction(uint32_t id, const std::string& actionKey);
    bool refreshDataSnapshot();
    void syncDndButton();
@@ -939,7 +1092,15 @@ index a308b32..e24bbfe 100644
    void updateEmptyState(bool hasHistory, bool hasFiltered);
    std::optional<std::size_t> filteredIndexForId(uint32_t id) const;
  
-@@ -92,6 +96,7 @@ private:
+@@ -84,6 +95,7 @@ private:
+   bool m_lastGroupByApp = true;
+   IconResolver m_iconResolver;
+   std::unique_ptr<NotificationHistoryAdapter> m_adapter;
++  std::unique_ptr<ContextMenuPopup> m_actionsMenuPopup;
+   std::vector<NotificationDisplayItem> m_filtered;
+   Flex* m_root = nullptr;
+   VirtualListView* m_list = nullptr;
+@@ -92,6 +104,7 @@ private:
    Label* m_emptyBody = nullptr;
    Button* m_clearAllButton = nullptr;
    Button* m_dndButton = nullptr;
