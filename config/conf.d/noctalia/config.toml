@@ -70,7 +70,7 @@ start  = ["workspaces"]
 center = ["clock"]
 # network — через NetworkManager, bluetooth — через BlueZ: на segfault появятся после перехода на
 # встроенный Wi-Fi/BT (ядро из backports) и NetworkManager; до тех пор показывают «нет связи».
-end    = ["tray", "network", "bluetooth", "keyboard_layout", "volume", "battery", "control-center"]
+end    = ["tray", "network", "bluetooth", "keyboard_layout", "volume", "battery", "notifications", "control-center"]
 
 [widget.clock]
 format = "{:%a %d %b   %H:%M}"
@@ -93,6 +93,13 @@ left = "exec noctalia msg panel-toggle control-center"   # по центру, а
 [control_center]
 sidebar = "compact"           # центр целиком: меню из значков слева
 sidebar_section = "none"      # вкладка по клику на значок сети/BT/звука: только она, без меню
+
+# Колокол уведомлений (задача 4): единственное место на экране, где видно включённый «Фокус» (не
+# беспокоить) — в шапке истории колокола нет (history_header = "minimal"). Колокол виден всегда;
+# перечёркнут в «Фокусе»; точка акцентом — есть непрочитанные (в «Фокусе» скрыта). Левый клик —
+# история, правый — «Фокус» вкл/выкл.
+[widget.notifications]
+hide_when_no_unread = false
 
 # Батарея — рисунком с уровнем заряда и процентом внутри; клик — центр управления по центру.
 [widget.battery]
