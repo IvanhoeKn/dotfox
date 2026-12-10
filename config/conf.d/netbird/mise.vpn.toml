@@ -1,5 +1,5 @@
-# NetBird — клиент mesh-VPN. Слой vpn, ЭТАП 0: пакет стоит, демон остановлен и выключен,
-# никуда не залогинен. План: docs/plans/2026-12-10-vpn-stack.md; схема двух аккаунтов — docs/plan.md, раздел 7.
+# NetBird — клиент mesh-VPN. Слой vpn: рабочий (штатная служба, ядро, wt0) и домашний (второй экземпляр,
+# netstack) — оба в автозапуске, вход по SSO делает Сёма: sudo netbird-login work|home. План: docs/plans/2026-12-10-vpn-stack.md; схема двух аккаунтов — docs/plan.md, раздел 7.
 #
 # Репозиторий — официальный APT NetBird (docs.netbird.io/get-started/install/linux).
 # Ключ pkgs.netbird.io/debian/public.key: EFE3 7DF0 47DF 7CCD F1FC 54FA 83F7 9AD0 2977 8355
@@ -23,9 +23,32 @@ fingerprint = "EFE3 7DF0 47DF 7CCD F1FC 54FA 83F7 9AD0 2977 8355"
 #   network-manager-netbird 0.1.12 — тянет network-manager, а на segfault сеть пока на ifupdown:
 #   NetworkManager ставим только на этапе 1, вместе с Сёмой у ноутбука.
 
-# postinst пакета сам делает `netbird service install && netbird service start`. Гасим: на этапе 0
-# демон не нужен. Вход (SSO) Сёма делает сам на этапе 3: `sudo systemctl enable --now netbird`,
-# затем `netbird up` (откроет браузер), и здесь state = "running", enabled = true.
+# Рабочий NetBird — штатная служба пакета (ядро, wt0), стартует с загрузки. Пока не вошли — висит в NeedsLogin.
+# Вход (SSO) — один раз: sudo netbird-login work.
 [bootstrap.services.netbird]
-state = "stopped"
-enabled = false
+state = "running"
+enabled = true
+
+# Домашний NetBird — второй экземпляр в netstack (SOCKS 127.0.0.1:1081 для mihomo). Вход: sudo netbird-login home.
+[bootstrap.files."/etc/systemd/system/netbird-home.service"]
+source = "netbird-home.service"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["netbird-home"]
+
+[bootstrap.services.netbird-home]
+state = "running"
+enabled = true
+on_change = "restart"
+
+[bootstrap.files."/usr/local/sbin/netbird-login"]
+source = "netbird-login"
+owner = "root"
+group = "root"
+mode = "0755"
+
+# Адреса серверов управления из Битвардена (только при make secrets) → /etc/netguard/netbird.env.
+[bootstrap.hooks.post-packages]
+description = "netbird: адреса серверов из Битвардена"
+run = 'sh "$HOME/.config/mise/conf.d/netbird/setup.sh"'

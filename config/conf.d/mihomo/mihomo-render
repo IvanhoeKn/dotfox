@@ -1,0 +1,233 @@
+#!/usr/bin/python3 -I
+"""mihomo-render — секреты VPN из Битвардена в файлы mihomo и сборка итогового конфига (dotfiles, слой vpn).
+Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.2, 4.4, 4.9a. Тесты: tests/test_render.py.
+
+  mihomo-render secrets    при `make secrets` (зовёт setup.sh, от пользователя, пишет через sudo):
+                           MIHOMO_EXIT_<ИМЯ> (.conf AmneziaWG/WireGuard целиком) → /etc/mihomo/secret/vpn.yaml,
+                           MIHOMO_DNS_ADDRESS + MIHOMO_DNS_VIA → /etc/mihomo/secret/dns.json. Переменных нет
+                           (обычный make install) — файлы не трогаются.
+  mihomo-render assemble   при каждом старте mihomo (ExecStartPre, root): /etc/mihomo/dotfiles.yaml + секреты →
+                           /run/mihomo/config.yaml (root:mihomo 0640). Строки с метками `@render:…`:
+                             @render:dns       nameserver ← DNS из vpn-dns («адрес#выход»), иначе как в репо;
+                             @render:default   есть выходы VPN → [VPN, DIRECT] («всегда VPN вкл»), иначе как в репо;
+                             @render:vpn-only  есть выходы → [VPN, REJECT].
+Значения секретов не печатаются никогда.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+SECRET_DIR = "/etc/mihomo/secret"
+PROVIDER = f"{SECRET_DIR}/vpn.yaml"
+DNS_JSON = f"{SECRET_DIR}/dns.json"
+BASE_CONF = "/etc/mihomo/dotfiles.yaml"
+OUT_CONF = "/run/mihomo/config.yaml"
+EXIT_PREFIX = "MIHOMO_EXIT_"
+
+AMNEZIA_KEYS = {"jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4",
+                "i1", "i2", "i3", "i4", "i5", "j1", "j2", "j3", "itime"}
+
+
+def _sections(text):
+    """INI WireGuard: [(секция, {ключ: значение})] с сохранением повторов секций."""
+    out, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):      # комментарии — только целой строкой (в значениях I1… бывает всякое)
+            continue
+        m = re.fullmatch(r"\[(\w+)\]", line)
+        if m:
+            cur = (m.group(1).lower(), {})
+            out.append(cur)
+            continue
+        if "=" in line and cur is not None:
+            k, v = line.split("=", 1)
+            cur[1][k.strip().lower()] = v.strip()
+    return out
+
+
+def _num(v):
+    return int(v) if re.fullmatch(r"-?\d+", v) else v
+
+
+def parse_awg(name, text):
+    """Нативный .conf AmneziaWG (или WireGuard) → словарь выхода mihomo. Ошибка — с именем, без значений."""
+    secs = _sections(text)
+    iface = next((s for n, s in secs if n == "interface"), None)
+    peer = next((s for n, s in secs if n == "peer"), None)
+    missing = []
+    if iface is None or not iface.get("privatekey"):
+        missing.append("[Interface] PrivateKey")
+    if peer is None or not peer.get("publickey"):
+        missing.append("[Peer] PublicKey")
+    if peer is None or not peer.get("endpoint"):
+        missing.append("[Peer] Endpoint")
+    if missing:
+        raise ValueError(f"выход {name}: в конфиге нет {', '.join(missing)}")
+
+    ep = peer["endpoint"]
+    m = re.fullmatch(r"\[([0-9a-fA-F:]+)\]:(\d+)", ep) or re.fullmatch(r"([^:]+):(\d+)", ep)
+    if not m:
+        raise ValueError(f"выход {name}: Endpoint не в виде адрес:порт")
+    p = {"name": name, "type": "wireguard", "server": m.group(1), "port": int(m.group(2)),
+         "private-key": iface["privatekey"], "public-key": peer["publickey"]}
+    for a in (x.strip() for x in iface.get("address", "").split(",") if x.strip()):
+        ip = a.split("/", 1)[0]
+        if ":" in ip:
+            p.setdefault("ipv6", ip)
+        else:
+            p.setdefault("ip", ip)
+    if "ip" not in p:
+        raise ValueError(f"выход {name}: в конфиге нет [Interface] Address (IPv4)")
+    if peer.get("presharedkey"):
+        p["pre-shared-key"] = peer["presharedkey"]
+    p["allowed-ips"] = ["0.0.0.0/0"]          # что куда идёт, решают правила mihomo
+    if peer.get("persistentkeepalive"):
+        p["persistent-keepalive"] = _num(peer["persistentkeepalive"])
+    if iface.get("mtu"):
+        p["mtu"] = _num(iface["mtu"])
+    p["udp"] = True
+    awg = {}
+    for _, sec in secs:
+        for k, v in sec.items():
+            if k in AMNEZIA_KEYS and v != "":
+                awg[k] = _num(v)
+    if awg:
+        p["amnezia-wg-option"] = awg
+    return p
+
+
+def exits_from_env(env):
+    """MIHOMO_EXIT_AWG_HOME=<.conf> → выход «awg-home». Порядок — по имени (детерминированно)."""
+    out = []
+    for key in sorted(k for k in env if k.startswith(EXIT_PREFIX)):
+        name = key[len(EXIT_PREFIX):].lower().replace("_", "-")
+        out.append(parse_awg(name, env[key]))
+    return out
+
+
+def render_provider(proxies):
+    return json.dumps({"proxies": proxies}, ensure_ascii=False, indent=2) + "\n"
+
+
+def _mark(line, tag):
+    return not line.lstrip().startswith("#") and f"@render:{tag}" in line
+
+
+def _replace_value(line, value):
+    """`  key: [..]   # @render:x …` → `  key: <value>   # @render:x …` (отступ и комментарий остаются)."""
+    m = re.match(r"^(\s*[\w-]+:\s*)(.*?)(\s+#.*)$", line)
+    return f"{m.group(1)}{value}{m.group(3)}" if m else line
+
+
+def assemble(base, dns, have_exits):
+    out = []
+    for line in base.splitlines(keepends=True):
+        nl = "\n" if line.endswith("\n") else ""
+        body = line[:-1] if nl else line
+        if dns and dns.get("address") and _mark(body, "dns"):
+            entry = dns["address"] + (f"#{dns['via']}" if dns.get("via") else "")
+            body = _replace_value(body, json.dumps([entry]))
+        elif have_exits and _mark(body, "default"):
+            body = _replace_value(body, "[VPN, DIRECT]")
+        elif have_exits and _mark(body, "vpn-only"):
+            body = _replace_value(body, "[VPN, REJECT]")
+        out.append(body + nl)
+    return "".join(out)
+
+
+# ── побочные эффекты ─────────────────────────────────────────────────────────────────────────────────────
+
+def _sudo_write(path, text, mode, group="mihomo"):
+    """Записать через sudo из stdin (значение не попадает в argv), атомарно."""
+    script = (f'umask 077; install -d -m 0750 -o root -g {group} {SECRET_DIR}; '
+              f'cat > "{path}.new" && chown root:{group} "{path}.new" && chmod {mode} "{path}.new" '
+              f'&& mv "{path}.new" "{path}"')
+    subprocess.run(["sudo", "sh", "-c", script], input=text, text=True, check=True)
+
+
+def _sudo_read(path):
+    r = subprocess.run(["sudo", "cat", path], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def cmd_secrets():
+    changed = False
+    env = dict(os.environ)
+    if any(k.startswith(EXIT_PREFIX) for k in env):
+        try:
+            exits = exits_from_env(env)
+        except ValueError as e:
+            print(f"mihomo-render: {e} — выходы VPN не обновлены", file=sys.stderr)
+            return 1
+        text = render_provider(exits)
+        if _sudo_read(PROVIDER) != text:
+            _sudo_write(PROVIDER, text, "0640")
+            print(f"mihomo: выходы VPN из Битвардена: {', '.join(p['name'] for p in exits)}")
+            changed = True
+    if env.get("MIHOMO_DNS_ADDRESS"):
+        text = json.dumps({"address": env["MIHOMO_DNS_ADDRESS"].strip(),
+                           "via": env.get("MIHOMO_DNS_VIA", "").strip()}) + "\n"
+        if _sudo_read(DNS_JSON) != text:
+            _sudo_write(DNS_JSON, text, "0640")
+            print("mihomo: DNS из Битвардена обновлён (vpn-dns)")
+            changed = True
+    if _sudo_read(PROVIDER) is None:                       # провайдер должен существовать всегда
+        _sudo_write(PROVIDER, render_provider([]), "0640")
+    return 10 if changed else 0                             # 10 — «изменилось, перезапусти mihomo» (setup.sh)
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def cmd_assemble():
+    base = _read(BASE_CONF)
+    if base is None:
+        print(f"mihomo-render: нет {BASE_CONF}", file=sys.stderr)
+        return 1
+    dns = None
+    raw = _read(DNS_JSON)
+    if raw:
+        try:
+            dns = json.loads(raw)
+        except ValueError:
+            print("mihomo-render: dns.json битый — DNS как в репо", file=sys.stderr)
+    have_exits = False
+    raw = _read(PROVIDER)
+    if raw:
+        try:
+            have_exits = bool(json.loads(raw).get("proxies"))
+        except ValueError:
+            print("mihomo-render: vpn.yaml битый — выходов нет", file=sys.stderr)
+    os.makedirs(os.path.dirname(OUT_CONF), exist_ok=True)
+    tmp = OUT_CONF + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(assemble(base, dns, have_exits))
+    try:
+        import grp
+        os.chown(tmp, 0, grp.getgrnam("mihomo").gr_gid)
+    except (KeyError, PermissionError):
+        pass
+    os.chmod(tmp, 0o640)
+    os.replace(tmp, OUT_CONF)
+    return 0
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    fn = {"secrets": cmd_secrets, "assemble": cmd_assemble}.get(cmd)
+    if fn is None:
+        print(__doc__)
+        return 2
+    return fn()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

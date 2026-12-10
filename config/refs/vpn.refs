@@ -2,15 +2,24 @@
 # Формат — env-файл: ИМЯ=sb://<запись>/<поле> (посредник секретов, запись → Bitwarden в
 # config/conf.d/secret-broker/items.toml) или ИМЯ=op://<vault>/<item>/<field> (1Password, пока остаётся).
 #
-# Включено то, что уже есть в Bitwarden (mihomo-api). Остальное закомментировано: `make secrets` склеивает
-# все refs/*.refs, и ссылка на ещё не созданную запись уронила бы весь прогон. Раскомментировать на этапе 3
-# (docs/plans/2026-12-10-vpn-stack.md), когда записи появятся.
+# `make secrets` склеивает все refs/*.refs: ссылка на несуществующую запись или пустое поле роняет весь прогон.
+# Записи VPN создаёт scripts/bw-vpn-items (папка VPN), заполняет Сёма.
 #
 # Пароль API mihomo (его спрашивает metacubexd). Генерировать из букв и цифр, 32+ символа (systemd читает
 # EnvironmentFile со своими кавычками). Читает config/conf.d/mihomo/setup.sh → /etc/mihomo/secret.env (0600).
 MIHOMO_API_SECRET=sb://mihomo-api/password
 #
-# VPN-выходы mihomo (AmneziaWG и др.): Secure Note с YAML-списком proxies (формат — mihomo/awg.yaml.tmpl).
-# MIHOMO_VPN_PROXIES=sb://mihomo-vpn-proxies/notes   (+ запись в secret-broker/items.toml)
+# DNS машины (запись vpn-dns: address — адрес сервера, via — выход VPN, через который к нему идти).
+# → mihomo-render → /etc/mihomo/secret/dns.json. Пустое поле via уронит make secrets — тогда убери строку.
+MIHOMO_DNS_ADDRESS=sb://vpn-dns/fields.address
+MIHOMO_DNS_VIA=sb://vpn-dns/fields.via
 #
-# Вход в NetBird (рабочий и домашний) — SSO, Сёма сам в браузере; setup-ключи сюда не кладём.
+# Выходы VPN: MIHOMO_EXIT_<ИМЯ>=sb://<запись>/notes — конфиг AmneziaWG целиком (оригинальный формат), имя выхода =
+# <ИМЯ> в нижнем регистре с «-» вместо «_». Новый сервер — новая запись в папке VPN и строка здесь (пока посредник
+# не умеет читать папку целиком — задача 1; потом строки уйдут).
+MIHOMO_EXIT_AWG_HOME=sb://awg-home/notes
+#
+# NetBird: адреса серверов управления (рабочий — имя работы, в публичный репо нельзя) → /etc/netguard/netbird.env.
+# Вход (SSO) — `sudo netbird-login work|home`.
+NETBIRD_WORK_URL=sb://netbird-work/fields.management_url
+NETBIRD_HOME_URL=sb://netbird-home/fields.management_url

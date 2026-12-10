@@ -1,0 +1,28 @@
+#!/bin/sh
+# netbird-login — вход в NetBird (SSO) для рабочего или домашнего экземпляра. dotfiles (config/conf.d/netbird)
+# → /usr/local/sbin/netbird-login. Адреса серверов управления — из Битвардена (make secrets →
+# /etc/netguard/netbird.env), в репо их нет. Ничего не знает про Keycloak: печатает ссылку SSO — открой её.
+#   sudo netbird-login work    рабочий (ядро, wt0, маршруты и DNS от админов)
+#   sudo netbird-login home    домашний (netstack, SOCKS 127.0.0.1:1081, без DNS машины)
+# Автоматический вход с подтверждением — план C (посредник sb, задача 1).
+set -eu
+ENV=/etc/netguard/netbird.env
+[ "$(id -u)" = 0 ] || { echo "netbird-login: запускай через sudo" >&2; exit 1; }
+[ -r "$ENV" ] || { echo "netbird-login: нет $ENV — сначала make secrets (адреса серверов из Битвардена)" >&2; exit 1; }
+. "$ENV"
+case ${1:-} in
+work)
+	[ -n "${NETBIRD_WORK_URL:-}" ] || { echo "netbird-login: в Битвардене нет адреса рабочего NetBird" >&2; exit 1; }
+	exec netbird up --daemon-addr unix:///var/run/netbird.sock --management-url "$NETBIRD_WORK_URL" --no-browser
+	;;
+home)
+	[ -n "${NETBIRD_HOME_URL:-}" ] || { echo "netbird-login: в Битвардене нет адреса домашнего NetBird" >&2; exit 1; }
+	# свой порт WireGuard (51820 занят рабочим), DNS машины не трогать
+	exec netbird up --daemon-addr unix:///var/run/netbird-home.sock --management-url "$NETBIRD_HOME_URL" \
+		--wireguard-port 51821 --disable-dns --no-browser
+	;;
+*)
+	sed -n '5,6p' "$0" | sed 's/^# *//'
+	exit 2
+	;;
+esac

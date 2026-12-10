@@ -7,7 +7,8 @@
 #   3. /etc/mihomo/secret.env — пароль API: из менеджера паролей при `make secrets` (MIHOMO_API_SECRET,
 #      ссылка sb://mihomo-api/password в config/refs/vpn.refs → посредник секретов → Bitwarden),
 #      иначе один раз случайный, чтобы API никогда не был открыт без пароля;
-#   4. /etc/mihomo/lists/*.txt — личные домены/подсети из lists/*.local.txt (не в git) или пустые заготовки.
+#   4. /etc/mihomo/lists/*.txt — личные списки доменов из lists/*.local.txt (не в git) или пустые заготовки;
+#   5. выходы VPN и DNS из Битвардена (только при `make secrets`) → /etc/mihomo/secret/ (mihomo-render secrets).
 # Обновить mihomo/metacubexd: поменять версию и sha256 ниже (digest из GitHub API releases), прогнать bootstrap.
 set -eu
 
@@ -103,6 +104,19 @@ for name in $OLD_LISTS; do
 		echo "mihomo: список $name убран (подсети теперь из реестра netguard)"
 	fi
 done
+
+# 5. выходы VPN и DNS (MIHOMO_EXIT_*, MIHOMO_DNS_* есть только при make secrets; без них — только пустой провайдер)
+rc=0
+python3 -I "$HERE/mihomo-render" secrets || rc=$?
+case $rc in
+0) ;;
+10)
+	restart=1
+	# реестр сетей сразу видит новые выходы и DNS (конфликты, переезд Docker)
+	if [ -x /usr/local/sbin/netguard ]; then sudo /usr/local/sbin/netguard sync || true; fi
+	;;
+*) exit "$rc" ;;
+esac
 
 # Запущенный mihomo подхватывает изменения только перезапуском. Не запущен — запустит шаг services.
 if [ "$restart" = 1 ]; then

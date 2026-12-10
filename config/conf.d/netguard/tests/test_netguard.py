@@ -138,6 +138,31 @@ class Conflicts(unittest.TestCase):
         self.assertEqual(ng.find_conflicts([a, b])[0].disabled, "netbird:wt1")
 
 
+class Secrets(unittest.TestCase):
+    def test_exits_and_dns_from_secret_files(self):
+        provider = {"proxies": [{"name": "awg-home", "server": "203.0.113.10", "port": 41234, "ip": "10.8.1.5"},
+                                {"name": "awg-named", "server": "vpn.example.org", "port": 1}]}
+        els = ng.secret_elements(provider, {"address": "172.29.172.254", "via": "awg-home"})
+        ids = by_id(els)
+        self.assertEqual(ids["vpn:awg-home"].nets, [N("203.0.113.10/32")])   # только сервер, не 10.8.1.5
+        self.assertEqual(ids["vpn:awg-home"].rank, 4)
+        self.assertNotIn("vpn:awg-named", ids)                               # имя, а не IP — адреса не знаем
+        self.assertEqual(ids["dns"].nets, [N("172.29.172.254/32")])
+        self.assertEqual(ng.secret_elements(None, None), [])
+        self.assertEqual(ng.secret_elements({"proxies": []}, {"address": "https://dns.example/dns-query"}), [])
+
+    def test_dns_inside_docker_pool_moves_docker(self):
+        els = ng.collect_live([default("wlo1")], [addr("wlo1", "192.168.0.207/24")], N("172.29.0.0/16")) + \
+              ng.secret_elements(None, {"address": "172.29.172.254", "via": "awg-home"})
+        self.assertEqual(ng.find_conflicts(els), [ng.Conflict(a="dns", b="docker", cidr="172.29.0.0/16",
+                                                              disabled=None, move="docker")])
+
+    def test_dns_and_exit_not_conflict(self):
+        els = ng.secret_elements({"proxies": [{"name": "a", "server": "172.29.172.254"}]},
+                                 {"address": "172.29.172.254", "via": "a"})
+        self.assertEqual(ng.find_conflicts(els), [])
+
+
 class Render(unittest.TestCase):
     def test_render_nft_empty(self):
         self.assertEqual(ng.render_nft(ng.Sets([], [], [])).strip().splitlines(),

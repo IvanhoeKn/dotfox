@@ -16,6 +16,7 @@
   2  netbird:<wt*>     рабочий NetBird: сеть интерфейса + пришедшие через него маршруты
   3  netbird:home      домашний NetBird (netstack, без интерфейса) — план B
   4  vpn:<имя>         выход VPN: только адрес сервера /32 (внутренний адрес туннеля маршрутов не создаёт)
+  5  dns               DNS машины из Битвардена (vpn-dns), /32
   —  docker            пул netpool
 """
 import datetime
@@ -41,10 +42,14 @@ OWN_DEVS = ("docker", "br-", "veth")     # Docker
 SKIP_DEVS = ("lo", "Meta")               # loopback, TUN mihomo
 NETBIRD_DEVS = ("wt",)                   # NetBird на ядре (wt0, wt1…)
 
-RANK = {"uplink": 1, "netbird": 2, "netbird-home": 3, "vpn-exit": 4}
+RANK = {"uplink": 1, "netbird": 2, "netbird-home": 3, "vpn-exit": 4, "dns": 5}
 
 # Пары видов, пересечение которых не конфликт: две карты в одной сети; выход VPN за локальной сетью.
-COMPATIBLE = {frozenset({"uplink"}), frozenset({"vpn-exit"}), frozenset({"uplink", "vpn-exit"})}
+COMPATIBLE = {frozenset({"uplink"}), frozenset({"vpn-exit"}), frozenset({"uplink", "vpn-exit"}),
+              frozenset({"dns", "vpn-exit"})}
+
+VPN_PROVIDER = "/etc/mihomo/secret/vpn.yaml"     # выходы VPN (mihomo-render, из Битвардена)
+DNS_JSON = "/etc/mihomo/secret/dns.json"         # DNS машины (vpn-dns)
 
 
 class Element(NamedTuple):
@@ -135,6 +140,27 @@ def collect_live(routes, addrs, docker_pool):
     return els
 
 
+def _ip32(value):
+    try:
+        ip = ipaddress.ip_address(value)
+    except (ValueError, TypeError):
+        return None
+    return ipaddress.ip_network(f"{ip}/{ip.max_prefixlen}")
+
+
+def secret_elements(provider, dns):
+    """Выходы VPN (адрес сервера /32, если это IP) и DNS (/32) из файлов секретов mihomo; None — файла нет."""
+    out = []
+    for p in (provider or {}).get("proxies", []):
+        net = _ip32(p.get("server"))
+        if net is not None and p.get("name"):
+            out.append(Element(f"vpn:{p['name']}", "vpn-exit", RANK["vpn-exit"], [net]))
+    net = _ip32((dns or {}).get("address"))
+    if net is not None:
+        out.append(Element("dns", "dns", RANK["dns"], [net]))
+    return out
+
+
 def _loser(x, y):
     """(победитель, проигравший) по старшинству; Docker всегда уступает; равенство — по id."""
     if x.kind == "docker":
@@ -223,9 +249,18 @@ def docker_pool():
         return None
 
 
+def _json_file(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def snapshot():
     routes = _ip_json("-4", "route", "show", "table", "all") + _ip_json("-6", "route", "show", "table", "all")
-    els = collect_live(routes, _ip_json("addr"), docker_pool())
+    els = collect_live(routes, _ip_json("addr"), docker_pool()) + \
+        secret_elements(_json_file(VPN_PROVIDER), _json_file(DNS_JSON))
     cs = find_conflicts(els)
     return els, cs, render_sets(els, cs)
 

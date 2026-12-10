@@ -42,6 +42,14 @@ group = "root"
 mode = "0644"
 notify = ["mihomo"]
 
+# Сборка итогового конфига при старте mihomo (секреты из /etc/mihomo/secret/) — ExecStartPre в drop-in.
+[bootstrap.files."/usr/local/sbin/mihomo-render"]
+source = "mihomo-render"
+owner = "root"
+group = "root"
+mode = "0755"
+notify = ["mihomo"]
+
 [bootstrap.directories."/etc/systemd/system/mihomo.service.d"]
 mode = "0755"
 

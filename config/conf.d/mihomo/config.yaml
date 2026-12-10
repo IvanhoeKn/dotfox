@@ -6,12 +6,12 @@
 #   • TUN включён с загрузки: весь трафик машины идёт через mihomo (kill switch netguard держит, если он упал);
 #   • DNS машины — сюда (systemd-resolved → dns.listen), адрес — одна переменная mise `mihomo_dns_listen`;
 #   • что НЕ идёт в TUN, решает реестр сетей netguard (живая сеть Wi-Fi, NetBird, пул Docker), а не список здесь;
-#   • VPN-выходов ещё нет: группа VPN = REJECT, сайты из списка «только через VPN» отклоняются.
+#   • выходы VPN и основной DNS — из Битвардена (mihomo-render); есть выходы → после старта «VPN вкл».
 #
 # Секретов в этом файле нет и не будет:
 #   • пароль API (его спрашивает metacubexd) — переменная CLASH_OVERRIDE_SECRET из
-#     /etc/mihomo/secret.env (0600), её пишет setup.sh из op://… при `make secrets`;
-#   • ключи AmneziaWG — отдельный файл-провайдер /etc/mihomo/secret/awg.yaml (этап 3, шаблон awg.yaml.tmpl);
+#     /etc/mihomo/secret.env (0600), её пишет setup.sh при `make secrets` (sb://mihomo-api/password);
+#   • ключи AmneziaWG — файл-провайдер /etc/mihomo/secret/vpn.yaml, DNS — /etc/mihomo/secret/dns.json (mihomo-render);
 #   • личные домены и подсети — /etc/mihomo/lists/*.txt (из lists/*.local.txt, в git не попадают).
 #
 # «VPN выкл» ≠ `mode: direct`. Режим direct отключает правила целиком, и сайты из списка «только через
@@ -38,7 +38,8 @@ external-controller-cors:
   allow-private-network: false
 
 profile:
-  store-selected: true   # выбор в группах (VPN/Default/…) переживает перезапуск — /var/lib/mihomo/cache.db
+  store-selected: false  # «всегда VPN вкл»: после каждого старта выбор в группах — как собран конфиг (@render),
+                         # «VPN выкл» живёт до перезапуска mihomo / перезагрузки (решение Сёмы)
   store-fake-ip: true
 
 unified-delay: true
@@ -46,8 +47,10 @@ tcp-concurrent: true
 find-process-mode: strict   # правила PROCESS-NAME (netbird); на Linux с TUN включается само
 
 # --- DNS -----------------------------------------------------------------------------------------------
-# На этапе 0 его никто не спрашивает (resolved/resolv.conf не трогаем); проверка: dig @127.0.0.1 -p 1053.
-# На этапе 2: systemd-resolved шлёт сюда всё, кроме рабочих доменов (их NetBird прописывает на wt0).
+# systemd-resolved шлёт сюда всё, кроме рабочих доменов (их NetBird прописывает на wt0).
+# Основной DNS — из Битвардена (запись vpn-dns: address + via): при старте mihomo строку @render:dns заменяет
+# mihomo-render — «адрес#выход», запросы идут только через этот туннель (строго: не отвечает — зарубежное не
+# резолвится). Записи нет (новая машина до make secrets) — публичный DoH ниже.
 dns:
   enable: true
   listen: {{ vars.mihomo_dns_listen }}
@@ -65,11 +68,7 @@ dns:
   default-nameserver:                  # только IP: чтобы разрешить имена DoH-серверов
     - 77.88.8.8
     - 1.1.1.1
-  nameserver:                          # всё остальное — DoH
-    # этап 2: дописать «#VPN» к каждому (запросы пойдут через VPN, провайдер их не увидит).
-    # Пока VPN-выходов нет, #VPN = REJECT → не резолвилось бы ничего зарубежного.
-    - https://1.1.1.1/dns-query
-    - https://8.8.8.8/dns-query
+  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]   # @render:dns — DNS из Битвардена (vpn-dns)
   proxy-server-nameserver:             # только для имён VPN-серверов (иначе курица и яйцо)
     - 77.88.8.8
     - 1.1.1.1
@@ -117,40 +116,38 @@ proxies:
     port: 1081
     udp: true
 
-# AmneziaWG и другие VPN-выходы — НЕ здесь, а в файле-провайдере с ключами (этап 3).
-# Файл /etc/mihomo/secret/awg.yaml (root:mihomo 0640) рендерит mise из шаблона awg.yaml.tmpl
-# при `make secrets` (значения — op://… из config/refs/vpn.refs). Включить — раскомментировать:
-# proxy-providers:
-#   awg:
-#     type: file
-#     path: /etc/mihomo/secret/awg.yaml
-#     health-check:
-#       enable: true
-#       url: https://www.gstatic.com/generate_204
-#       interval: 120
-#       lazy: false
+# AmneziaWG и другие VPN-выходы — НЕ здесь, а в файле-провайдере с ключами: /etc/mihomo/secret/vpn.yaml
+# (root:mihomo 0640). Его пишет mihomo-render при `make secrets` из записей Битвардена (папка VPN, dotfox=vpn-exit:
+# конфиг AmneziaWG целиком; ссылки — config/refs/vpn.refs). Записей нет — файл с пустым списком.
+proxy-providers:
+  vpn:
+    type: file
+    path: /etc/mihomo/secret/vpn.yaml
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 120
+      lazy: false
 
 # --- группы ----------------------------------------------------------------------------------------------
 proxy-groups:
-  # Пул VPN-выходов. DIRECT здесь нет и не будет: VPN упал → отказ, а не «тихо напрямую».
+  # Пул VPN-выходов: первый живой. DIRECT здесь нет и не будет: все выходы мертвы → соединения не проходят
+  # (fallback отдаёт первый, он мёртв), а не «тихо напрямую».
   - name: VPN
-    type: select
-    proxies:
-      - REJECT                   # этап 0: выходов нет
-    # этап 3: use: [awg]; type: fallback (первый живой) — REJECT оставить последним
+    type: fallback
+    use: [vpn]
+    url: https://www.gstatic.com/generate_204
+    interval: 120
     empty-fallback: REJECT       # ВАЖНО: по умолчанию пустая группа = COMPATIBLE, а это DIRECT (утечка)
   # Список «только через VPN». Строгий режим: «VPN выкл» = REJECT, напрямую — никогда.
+  # Первый в списке = выбран после старта. Есть выходы — mihomo-render ставит VPN первым («всегда вкл»).
   - name: VPN-only
     type: select
-    proxies:
-      - REJECT                   # первым = выбран по умолчанию (на этапе 0 — «выкл»)
-      - VPN
+    proxies: [REJECT, VPN]   # @render:vpn-only
   # Всё остальное. «VPN выкл» = DIRECT, «вкл» = VPN.
   - name: Default
     type: select
-    proxies:
-      - DIRECT
-      - VPN
+    proxies: [DIRECT, VPN]   # @render:default
 
 # --- наборы правил ----------------------------------------------------------------------------------------
 rule-providers:

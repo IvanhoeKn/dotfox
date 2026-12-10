@@ -1,0 +1,30 @@
+# dotfiles (config/conf.d/netbird/mise.vpn.toml) → /etc/systemd/system/netbird-home.service
+# Домашний NetBird — второй экземпляр клиента рядом с рабочим (docs/plan.md §7, дизайн
+# docs/specs/2026-12-10-vpn-permanent-design.md §4.5): режим netstack (без интерфейса в ядре, маршруты и DNS
+# машины не трогает), наружу — только SOCKS5 127.0.0.1:1081, им пользуется mihomo (выход netbird-home).
+# Своё состояние (/var/lib/netbird-home), свой сокет управления, свой журнал.
+# Вход (SSO, один раз): sudo netbird-login home. Статус: sudo netbird status --daemon-addr unix:///var/run/netbird-home.sock
+[Unit]
+Description=NetBird (дом, netstack, SOCKS 127.0.0.1:1081)
+After=network-online.target mihomo.service
+Wants=network-online.target
+
+[Service]
+Environment=NB_STATE_DIR=/var/lib/netbird-home
+Environment=NB_RUNTIME_DIR=/run/netbird-home
+Environment=NB_USE_NETSTACK_MODE=true
+# SOCKS5 без пароля — только на loopback (CVE-2026-105428: до 0.74.7 слушал 0.0.0.0)
+Environment=NB_SOCKS5_LISTENER_ADDRESS=127.0.0.1
+Environment=NB_SOCKS5_LISTENER_PORT=1081
+Environment=NB_DISABLE_SSH_CONFIG=true
+StateDirectory=netbird-home
+StateDirectoryMode=0700
+RuntimeDirectory=netbird-home
+LogsDirectory=netbird-home
+ExecStart=/usr/bin/netbird service run --service netbird-home --config /var/lib/netbird-home/default.json \
+	--daemon-addr unix:///var/run/netbird-home.sock --log-file /var/log/netbird-home/client.log --log-level info
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
