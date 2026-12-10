@@ -1,5 +1,5 @@
 # mihomo — маршрутизатор трафика. В репо: config/conf.d/mihomo/config.yaml,
-# на машине: /etc/mihomo/dotfiles.yaml (кладёт mise, слой vpn; это ШАБЛОН mise — {{ vars.… }} подставляются).
+# на машине: /etc/mihomo/dotfiles.yaml (кладёт mise, слой vpn; это ШАБЛОН mise: переменные из [vars] подставляются).
 # План: docs/plans/2026-12-10-vpn-stack.md, постоянный режим — docs/specs/2026-12-10-vpn-permanent-design.md
 #
 # ЭТАП 2, ПОСТОЯННО:
