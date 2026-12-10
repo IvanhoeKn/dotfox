@@ -138,6 +138,24 @@ class LoginCommand(unittest.TestCase):
         self.assertIsNone(na.find_url("Connected\n"))
 
 
+class CliEnv(unittest.TestCase):
+    def test_separate_config_per_instance(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get("XDG_STATE_HOME")
+            os.environ["XDG_STATE_HOME"] = d
+            try:
+                inst = na.parse_instances(INSTANCES)
+                a, b = na.cli_env(inst[0])["XDG_CONFIG_HOME"], na.cli_env(inst[1])["XDG_CONFIG_HOME"]
+            finally:
+                if old is None:
+                    del os.environ["XDG_STATE_HOME"]
+                else:
+                    os.environ["XDG_STATE_HOME"] = old
+            self.assertNotEqual(a, b)
+            self.assertTrue(os.path.isdir(a) and os.path.isdir(b))
+
+
 class Texts(unittest.TestCase):
     def test_lang(self):
         self.assertEqual(na.lang({"LANG": "ru_RU.UTF-8"}), "ru")

@@ -173,10 +173,21 @@ def load():
     return inst, env
 
 
+def cli_env(inst):
+    """Окружение CLI netbird для экземпляра. CLI хранит своё состояние в ~/.config/netbird/<профиль>.state.json
+    (почта последнего входа — подсказка IdP) — ОДНО на все демоны: после входа в домашний рабочий вход получал
+    домашнюю почту и демон отказывал («the login used a different account than this profile»). Поэтому у каждого
+    экземпляра свой каталог настроек CLI."""
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    d = os.path.join(base, "netbird-agent", inst["id"])
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return dict(os.environ, XDG_CONFIG_HOME=d)
+
+
 def daemon_status(inst):
     try:
         r = subprocess.run(["netbird", "status", "--json", "--daemon-addr", inst["socket"]],
-                           capture_output=True, text=True, timeout=15)
+                           capture_output=True, text=True, timeout=15, env=cli_env(inst))
         return json.loads(r.stdout) if r.stdout.strip().startswith("{") else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -270,7 +281,7 @@ def cmd_login(iid):
         notify(iid, t(lg, "nourl.title", name=nm), t(lg, "nourl.body")).join(10)
         return 1
     close_notification(iid)
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=cli_env(it))
     opened = False
     deadline = time.monotonic() + LOGIN_TIMEOUT
     out = []
