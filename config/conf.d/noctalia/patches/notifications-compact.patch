@@ -9,9 +9,10 @@ Description: notifications: options for a quieter, macOS-like history panel and 
     a stack, an expanded group starts with "<App>  Collapse  ×"; the card itself opens a
     stack / runs the default action. Toast actions: 1–2 small buttons bottom-right, 3+ become
     one "Actions" button with a menu (as macOS banners do).
-  * [control_center] section_max_height (0) — > 0: a section opened directly (bar icon,
-    `panel-open control-center <tab>`) fits its content's height up to this many px, then
-    scrolls. The notifications tab measures itself; other tabs keep the fixed height.
+  * [control_center] section_max_height_percent (0) — > 0: a section opened directly (bar icon,
+    `panel-open control-center <tab>`) fits its content's height up to this share of the height
+    of the monitor it opens on, then scrolls (Panel::maxHeightOutputFraction). The notifications
+    tab measures itself; other tabs keep the fixed height.
  New strings (en, ru): control-center.notifications.{clear-all-short,dnd-row,dnd-turn-off},
  notifications.actions.menu.
 Author: dotfox <43515140+IvanhoeKn@users.noreply.github.com>
@@ -75,7 +76,7 @@ index 9cea6ff..74f3577 100644
        "show-in-folder": "Показать в папке"
      },
 diff --git a/src/config/config_types.h b/src/config/config_types.h
-index 38d9c27..f5de775 100644
+index 38d9c27..27d5af7 100644
 --- a/src/config/config_types.h
 +++ b/src/config/config_types.h
 @@ -901,6 +901,16 @@ struct NotificationConfig {
@@ -100,21 +101,21 @@ index 38d9c27..f5de775 100644
    ControlCenterSidebarMode sidebarSectionMode = ControlCenterSidebarMode::Compact;
    std::int32_t width = kDefaultWidth; // full-sidebar logical width; compact/none modes scale down from this
 +  // A section opened directly (bar icon, `panel-open control-center <tab>`) fits its content's height up
-+  // to this many logical px, then scrolls; tabs that cannot measure themselves use it as their height.
-+  // 0 keeps the fixed height for every open.
-+  std::int32_t sectionMaxHeight = 0;
++  // to this share of the height of the monitor it opens on, then scrolls. Tabs that cannot measure
++  // themselves keep the fixed height. 0 keeps the fixed height for every open.
++  std::int32_t sectionMaxHeightPercent = 0;
    bool showShortcutLabels = true;
    bool showSessionButton = true;
    bool showAvatarBorder = true;
 diff --git a/src/config/schema/config_schema_control_center.cpp b/src/config/schema/config_schema_control_center.cpp
-index dbe97e6..08b5771 100644
+index dbe97e6..e4df38b 100644
 --- a/src/config/schema/config_schema_control_center.cpp
 +++ b/src/config/schema/config_schema_control_center.cpp
 @@ -44,6 +44,7 @@ namespace noctalia::config::schema {
          enumField(&ControlCenterConfig::sidebarMode, "sidebar", kControlCenterSidebarModes),
          enumField(&ControlCenterConfig::sidebarSectionMode, "sidebar_section", kControlCenterSidebarModes),
          field(&ControlCenterConfig::width, "width", kControlCenterWidthRange),
-+        field(&ControlCenterConfig::sectionMaxHeight, "section_max_height"),
++        field(&ControlCenterConfig::sectionMaxHeightPercent, "section_max_height_percent"),
          field(&ControlCenterConfig::showShortcutLabels, "show_shortcut_labels"),
          field(&ControlCenterConfig::showSessionButton, "show_session_button"),
          field(&ControlCenterConfig::showAvatarBorder, "show_avatar_border"),
@@ -133,7 +134,7 @@ index 1293df4..b67710c 100644
          field(&NotificationConfig::layer, "layer"),
          field(&NotificationConfig::scale, "scale", kScaleRange),
 diff --git a/src/shell/control_center/control_center_panel.cpp b/src/shell/control_center/control_center_panel.cpp
-index 815a9a5..12ffef8 100644
+index 815a9a5..7845aea 100644
 --- a/src/shell/control_center/control_center_panel.cpp
 +++ b/src/shell/control_center/control_center_panel.cpp
 @@ -617,6 +617,11 @@ void ControlCenterPanel::updateTabChrome(TabId tab) {
@@ -148,20 +149,26 @@ index 815a9a5..12ffef8 100644
      }
      if (m_tabHeaderActions[idx] != nullptr) {
        m_tabHeaderActions[idx]->setVisible(tabEnabled && meta.id == tab);
-@@ -878,6 +883,33 @@ void ControlCenterPanel::scheduleMprisRefreshFor(TabId tab) {
+@@ -878,6 +883,39 @@ void ControlCenterPanel::scheduleMprisRefreshFor(TabId tab) {
    });
  }
  
 +float ControlCenterPanel::preferredHeight() const {
-+  if (fitsContentHeight()) {
-+    return scaled(static_cast<float>(m_config->config().controlCenter.sectionMaxHeight));
-+  }
-+  return scaled(520.0F);
++  // Content-fitted: the real maximum comes from the output (maxHeightOutputFraction); this is the
++  // fallback when the output height is unknown.
++  return scaled(fitsContentHeight() ? 640.0F : 520.0F);
 +}
 +
 +bool ControlCenterPanel::fitsContentHeight() const noexcept {
-+  return m_config != nullptr && m_config->config().controlCenter.sectionMaxHeight > 0
++  return m_config != nullptr && m_config->config().controlCenter.sectionMaxHeightPercent > 0
 +      && isDirectSectionOpenContext(pendingOpenContext());
++}
++
++float ControlCenterPanel::maxHeightOutputFraction() const noexcept {
++  if (!fitsContentHeight()) {
++    return 0.0F;
++  }
++  return static_cast<float>(std::clamp(m_config->config().controlCenter.sectionMaxHeightPercent, 10, 100)) / 100.0F;
 +}
 +
 +float ControlCenterPanel::measureContentHeight(Renderer& renderer, float contentWidth) {
@@ -183,16 +190,17 @@ index 815a9a5..12ffef8 100644
    if (context.empty() || context == "home") {
      return false;
 diff --git a/src/shell/control_center/control_center_panel.h b/src/shell/control_center/control_center_panel.h
-index 2c4a2c8..04b656d 100644
+index 2c4a2c8..b8195f4 100644
 --- a/src/shell/control_center/control_center_panel.h
 +++ b/src/shell/control_center/control_center_panel.h
-@@ -97,7 +97,9 @@ public:
+@@ -97,7 +97,10 @@ public:
    bool deferExternalRefresh() const override;
    bool deferPointerRelayout() const override;
    float preferredWidth() const override;
 -  float preferredHeight() const override { return scaled(520.0F); }
 +  float preferredHeight() const override;
 +  bool fitsContentHeight() const noexcept override;
++  float maxHeightOutputFraction() const noexcept override;
 +  float measureContentHeight(Renderer& renderer, float contentWidth) override;
    PanelPlacement panelPlacement() const noexcept override;
    bool showsSidebar() const noexcept { return m_showSidebar; }
@@ -940,7 +948,7 @@ index a308b32..e24bbfe 100644
    std::size_t m_filterIndex = 0;
    std::unordered_set<uint32_t> m_expandedIds;
 diff --git a/src/shell/notification/notification_toast.cpp b/src/shell/notification/notification_toast.cpp
-index ea65667..feb48c5 100644
+index ea65667..fa83a21 100644
 --- a/src/shell/notification/notification_toast.cpp
 +++ b/src/shell/notification/notification_toast.cpp
 @@ -18,8 +18,12 @@
@@ -1164,7 +1172,7 @@ index ea65667..feb48c5 100644
      pauseTimeout(notificationId, progressBar);
    } else if (progressBar != nullptr) {
      popup->remainingProgress = std::clamp(progressBar->progress(), 0.0F, 1.0F);
-@@ -1426,6 +1484,152 @@ void NotificationToast::endPopupHover(uint32_t notificationId, int totalDuration
+@@ -1426,16 +1484,168 @@ void NotificationToast::endPopupHover(uint32_t notificationId, int totalDuration
    });
  }
  
@@ -1317,7 +1325,15 @@ index ea65667..feb48c5 100644
  void NotificationToast::resetPopupHover(uint32_t notificationId, int totalDuration, bool resumeTimer) {
    auto* popup = findEntry(notificationId);
    if (popup == nullptr) {
-@@ -1436,6 +1640,7 @@ void NotificationToast::resetPopupHover(uint32_t notificationId, int totalDurati
+     return;
+   }
++  // The pointer left the toast for its open actions menu: keep it paused until the menu closes
++  // (the menu's dismiss handler ends that hover).
++  if (m_actionsMenu != nullptr && m_actionsMenu->isOpen() && m_actionsMenuNotificationId == notificationId) {
++    return;
++  }
+ 
+   popup->hoverOwners = 0;
    popup->hoverResetPending = false;
    popup->hoverResetToken += 1;
    popup->hovered = false;
@@ -1325,7 +1341,7 @@ index ea65667..feb48c5 100644
    if (resumeTimer) {
      resumeTimeout(notificationId, totalDuration);
    }
-@@ -2562,20 +2767,22 @@ void NotificationToast::applyCardReveal(Instance::CardState& cs, float reveal, f
+@@ -2562,20 +2772,22 @@ void NotificationToast::applyCardReveal(Instance::CardState& cs, float reveal, f
  
  InputArea* NotificationToast::buildCard(
      Instance& outputInstance, const PopupEntry& entry, Node** outCardContent, Node** outCardForeground,
@@ -1353,7 +1369,7 @@ index ea65667..feb48c5 100644
        ? std::max(0.0F, textMaxWidth - closeButtonSize(scale) - Style::spaceSm * scale)
        : textMaxWidth;
    const bool showAppName = shouldShowNotificationAppName(m_config, entry.appName);
-@@ -2774,11 +2981,11 @@ InputArea* NotificationToast::buildCard(
+@@ -2774,11 +2986,11 @@ InputArea* NotificationToast::buildCard(
        },
        ui::label({
            .text = displaySummary,
@@ -1368,7 +1384,7 @@ index ea65667..feb48c5 100644
        })
    );
    std::unique_ptr<Flex> actionsRow;
-@@ -2791,7 +2998,9 @@ InputArea* NotificationToast::buildCard(
+@@ -2791,7 +3003,9 @@ InputArea* NotificationToast::buildCard(
      const int totalDuration = entry.displayDurationMs;
  
      // Build action buttons row (always visible initially)
@@ -1379,7 +1395,7 @@ index ea65667..feb48c5 100644
        std::vector<std::unique_ptr<Button>> buttons;
        const std::size_t limit = std::min(entry.actions.size(), kMaxNotificationActions * 2);
        for (std::size_t i = 0; i + 1 < limit; i += 2) {
-@@ -2831,7 +3040,7 @@ InputArea* NotificationToast::buildCard(
+@@ -2831,7 +3045,7 @@ InputArea* NotificationToast::buildCard(
          actionsRow = ui::column({
              .padding = Style::spaceXs * scale,
          });
@@ -1388,7 +1404,7 @@ index ea65667..feb48c5 100644
        }
      }
  
-@@ -2924,10 +3133,10 @@ InputArea* NotificationToast::buildCard(
+@@ -2924,10 +3138,10 @@ InputArea* NotificationToast::buildCard(
  
    auto body = ui::label({
        .text = displayBody,
@@ -1401,7 +1417,7 @@ index ea65667..feb48c5 100644
        .visible = entry.toastBodyLines > 0 && !StringUtils::isBlank(displayBody),
        .participatesInLayout = entry.toastBodyLines > 0 && !StringUtils::isBlank(displayBody),
    });
-@@ -2991,15 +3200,22 @@ InputArea* NotificationToast::buildCard(
+@@ -2991,15 +3205,22 @@ InputArea* NotificationToast::buildCard(
    );
  
    cardRoot->addChild(std::move(foreground));
@@ -1425,7 +1441,7 @@ index ea65667..feb48c5 100644
              .onClick = [this, id = entry.notificationId] { requestClose(id, CloseReason::Dismissed); },
              .onEnter = [this, notificationId = entry.notificationId] { beginPopupHover(notificationId); },
              .onLeave = [this, notificationId = entry.notificationId,
-@@ -3012,6 +3228,9 @@ InputArea* NotificationToast::buildCard(
+@@ -3012,6 +3233,9 @@ InputArea* NotificationToast::buildCard(
          })
      );
    }
@@ -1435,7 +1451,7 @@ index ea65667..feb48c5 100644
    cardRoot->layout(renderer);
    viewport->addChild(std::move(cardRoot));
  
-@@ -3186,6 +3405,14 @@ bool NotificationToast::onKeyboardEvent(const KeyboardEvent& event) {
+@@ -3186,6 +3410,14 @@ bool NotificationToast::onKeyboardEvent(const KeyboardEvent& event) {
  // --- Pointer events ---
  
  bool NotificationToast::onPointerEvent(const PointerEvent& event) {
@@ -1513,3 +1529,36 @@ index a6cbf00..bfa2309 100644
    CompositorPlatform* m_platform = nullptr;
    ConfigService* m_config = nullptr;
    Signal<>::ScopedConnection m_appIconColorizeConn;
+diff --git a/src/shell/panel/panel.h b/src/shell/panel/panel.h
+index f70ca1e..dd5d4ae 100644
+--- a/src/shell/panel/panel.h
++++ b/src/shell/panel/panel.h
+@@ -67,6 +67,9 @@ public:
+   // once at open and only the visible card inside it follows the content, because
+   // resizing a layer surface blanks it for a frame on most compositors.
+   virtual bool fitsContentHeight() const noexcept { return false; }
++  // With fitsContentHeight(): the maximum as a share (0..1] of the height of the output the panel
++  // opens on, replacing preferredHeight() there. 0 = use preferredHeight().
++  virtual float maxHeightOutputFraction() const noexcept { return 0.0F; }
+   // Natural height of the content laid out at `contentWidth`, without padding. Called
+   // after layout() and only when fitsContentHeight() is true; may leave the content laid
+   // out at that height, so the caller lays it out again.
+diff --git a/src/shell/panel/panel_manager.cpp b/src/shell/panel/panel_manager.cpp
+index e572757..482295e 100644
+--- a/src/shell/panel/panel_manager.cpp
++++ b/src/shell/panel/panel_manager.cpp
+@@ -719,6 +719,14 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
+   if (resolvedOutputHeight > 0) {
+     panelHeight =
+         std::min(panelHeight, static_cast<std::uint32_t>(std::max(1, resolvedOutputHeight - screenPadding * 2)));
++    // A content-fitted panel may cap itself at a share of this output (each monitor sizes its own).
++    const float fraction = m_activePanel->fitsContentHeight() ? m_activePanel->maxHeightOutputFraction() : 0.0F;
++    if (fraction > 0.0F) {
++      panelHeight = static_cast<std::uint32_t>(std::clamp<std::int32_t>(
++          static_cast<std::int32_t>(std::lround(static_cast<float>(resolvedOutputHeight) * std::min(fraction, 1.0F))),
++          1, std::max(1, resolvedOutputHeight - screenPadding * 2)
++      ));
++    }
+   }
+   const std::int32_t outputWidth =
+       resolvedOutputWidth > 0 ? resolvedOutputWidth : static_cast<std::int32_t>(panelWidth);
