@@ -85,7 +85,10 @@ def parse_awg(name, text):
         p["pre-shared-key"] = peer["presharedkey"]
     p["allowed-ips"] = ["0.0.0.0/0"]          # что куда идёт, решают правила mihomo
     if peer.get("persistentkeepalive"):
-        p["persistent-keepalive"] = _num(peer["persistentkeepalive"])
+        # AmneziaWG 2.x: диапазон «25-35» (случайный интервал); mihomo принимает только целое → нижняя граница
+        m = re.match(r"\s*(\d+)", peer["persistentkeepalive"])
+        if m:
+            p["persistent-keepalive"] = int(m.group(1))
     if iface.get("mtu"):
         p["mtu"] = _num(iface["mtu"])
     p["udp"] = True
@@ -126,6 +129,16 @@ def dns_from_env(env):
     if not kv.get("address"):
         raise ValueError("запись vpn-dns: в заметке нет строки «address: …»")
     return {"address": kv["address"], "via": kv.get("via", "")}
+
+
+def check_dns(dns, exits):
+    """Ошибка (строка) или None: via должен быть именем выхода VPN — иначе mihomo примет его за имя интерфейса."""
+    via = (dns or {}).get("via")
+    names = [p["name"] for p in exits]
+    if via and via not in names:
+        have = ", ".join(names) if names else "выходов нет"
+        return f"запись vpn-dns: via: {via} — такого выхода VPN нет (есть: {have}); DNS не обновлён"
+    return None
 
 
 def render_provider(proxies):
@@ -176,6 +189,7 @@ def _sudo_read(path):
 def cmd_secrets():
     changed = False
     env = dict(os.environ)
+    exits = None
     if any(k.startswith(EXIT_PREFIX) for k in env):
         try:
             exits = exits_from_env(env)
@@ -193,6 +207,15 @@ def cmd_secrets():
         print(f"mihomo-render: {e} — DNS не обновлён", file=sys.stderr)
         return 1
     if dns is not None:
+        if exits is None:
+            try:
+                exits = json.loads(_sudo_read(PROVIDER) or "{}").get("proxies", [])
+            except ValueError:
+                exits = []
+        err = check_dns(dns, exits)
+        if err:
+            print(f"mihomo-render: {err}", file=sys.stderr)
+            return 1
         text = json.dumps(dns) + "\n"
         if _sudo_read(DNS_JSON) != text:
             _sudo_write(DNS_JSON, text, "0640")

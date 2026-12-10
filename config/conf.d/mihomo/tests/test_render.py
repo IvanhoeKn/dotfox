@@ -70,6 +70,19 @@ class ParseAwg(unittest.TestCase):
         self.assertEqual(p["ipv6"], "fd00:8::5")
         self.assertEqual(p["amnezia-wg-option"]["h1"], "100-200")
 
+    def test_keepalive_range_takes_lower_bound(self):
+        # AmneziaWG 2.x пишет PersistentKeepalive диапазоном; mihomo ждёт целое (v1.19.34 падал на «25-35»)
+        p = mr.parse_awg("awg-home", AWG.replace("PersistentKeepalive = 25", "PersistentKeepalive = 25-35"))
+        self.assertEqual(p["persistent-keepalive"], 25)
+
+    def test_dns_via_must_be_an_exit(self):
+        exits = [mr.parse_awg("awg-home", AWG)]
+        self.assertIsNone(mr.check_dns({"address": "172.29.172.254", "via": "awg-home"}, exits))
+        err = mr.check_dns({"address": "172.29.172.254", "via": "amnezia-dns"}, exits)
+        self.assertIn("amnezia-dns", err)
+        self.assertIn("awg-home", err)
+        self.assertIsNone(mr.check_dns({"address": "https://dns.example/dns-query", "via": ""}, exits))
+
     def test_plain_wireguard_has_no_amnezia_block(self):
         text = "\n".join(l for l in AWG.splitlines() if not l.split("=")[0].strip() in
                          {"Jc", "Jmin", "Jmax", "S1", "S2", "H1", "H2", "H3", "H4"})
