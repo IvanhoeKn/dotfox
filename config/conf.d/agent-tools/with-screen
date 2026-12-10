@@ -1,0 +1,19 @@
+#!/bin/sh
+# Экран Vivobook — общий для всех чатов-агентов. Всё, что смотрит на экран или меняет его (снимки grim,
+# открытие панелей, смена темы/языка, перезапуск Noctalia), делать только внутри очереди:
+#   with-screen -- <команда...>
+# Ждёт очередь (до 10 мин), задаёт окружение сессии (Wayland, D-Bus, niri), запоминает активный рабочий
+# стол и возвращает его после команды. Тему, язык и прочее, что поменял, — верни сам внутри команды.
+set -eu
+[ "${1:-}" = "--" ] && shift
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+NIRI_SOCKET=$(ls "$XDG_RUNTIME_DIR"/niri.*.sock 2>/dev/null | head -1); export NIRI_SOCKET
+lock=$XDG_RUNTIME_DIR/agent-screen.lock
+exec 9>"$lock"
+flock -w 600 9 || { echo "with-screen: экран занят другим агентом больше 10 минут" >&2; exit 75; }
+ws=$(niri msg -j workspaces | python3 -I -c 'import json,sys; print([w["idx"] for w in json.load(sys.stdin) if w["is_focused"]][0])')
+restore() { niri msg action focus-workspace "$ws" >/dev/null 2>&1 || true; }
+trap restore EXIT
+"$@"

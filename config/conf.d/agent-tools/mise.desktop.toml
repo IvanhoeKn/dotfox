@@ -1,0 +1,5 @@
+# Инструменты для чатов-агентов, которые параллельно работают с этой машиной (docs/prompts/README.md):
+# with-screen — очередь на экран, shoot — снимок из очереди. Только ноутбуки (нужен экран).
+[dotfiles]
+"~/.local/bin/with-screen" = "with-screen"
+"~/.local/bin/shoot" = "shoot"
