@@ -17,7 +17,7 @@ ref = "bw://mihomo-api"
 fields = ["password"]
 match = ["http://127.0.0.1:19090"]
 
-# VPN-стек (папка VPN в Bitwarden; заготовки создаёт scripts/bw-vpn-items) → make secrets → config/refs/vpn.refs.
+# VPN-стек (папка VPN в менеджере паролей) → make secrets → config/refs/vpn.refs.
 [items.vpn-dns]
 title = "VPN · DNS"
 ref = "bw://vpn-dns"

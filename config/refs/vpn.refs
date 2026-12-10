@@ -3,7 +3,7 @@
 # знает только config/conf.d/secret-broker/items.toml).
 #
 # `make secrets` склеивает все refs/*.refs: ссылка на несуществующую запись или пустое поле роняет весь прогон.
-# Записи VPN (папка VPN) создаёт scripts/bw-vpn-items — заготовщик для Bitwarden, заполняет Сёма.
+# Записи VPN заводит Сёма в менеджере паролей сам: заметка строками «ключ: значение» (формат — у каждой строки ниже).
 #
 # Пароль API mihomo (его спрашивает metacubexd). Генерировать из букв и цифр, 32+ символа (systemd читает
 # EnvironmentFile со своими кавычками). Читает config/conf.d/mihomo/setup.sh → /etc/mihomo/secret.env (0600).
