@@ -118,7 +118,7 @@ configuration`). Файл отдельный, чтобы не править о�
 | `vpn.attention` | time-sensitive, одна на вход в состояние, обновляет ту же (`--replace`) | щит VPN, задача 5 | категория уже в их дизайне |
 | `vpn.session-expiring` | passive | NetBird, задача 5 | так же |
 | `vpn.session-expiring.soon` | time-sensitive | NetBird, задача 5 | так же |
-| `network.conflict` | active | `netpool watch` (модуль `docker`) | сейчас шлёт `x-dotfox.network` critical — переименовать с согласия Сёмы (одна строка в чужом модуле) |
+| `network.conflict` | active | `netpool watch` (модуль `docker`) | сейчас шлёт `x-dotfox.network` critical. Просьба передана чату задачи 5 (модуль `docker/` их); до перехода — фильтр и на старую категорию `x-dotfox.network` с тем же уровнем active |
 | `timer.done` | time-sensitive **+ звук** (единственное исключение из «звук = critical») | «Ритм», задача 2 | договориться |
 | `agent.waiting` | time-sensitive | свои агенты на ноутбуке через `dotfox-notify` (если появятся) | |
 | `agent.done` | passive | так же | |
@@ -177,11 +177,13 @@ dotfox-notify <категория> <заголовок> [текст] --app <им
 
 Цвета — только роли палитры (`surface`, `surface_container`, `on_surface`, `on_surface_variant`, `primary` —
 только полоска времени); роль `error` в панели не используется. Исключение — critical-всплывашка (батарея
-5%/2%, `*.critical`): красная рамка Noctalia остаётся, это и есть тревога («красный — только для тревоги») (моё).
+5%/2%, `*.critical`): красная рамка Noctalia остаётся, это и есть тревога («красный — только для тревоги») (моё;
+Сёма: «надо посмотреть как будет» — показать снимком на машине до того, как считать решённым).
 
 Патчи делаются «готовыми к PR» (опция с прежним поведением по умолчанию, строки en+ru), но сами PR — потом:
-форк делает Сёма (GitHub App агента ограничен репо `dotfox`), записи — в `docs/upstream.md` (моё). Шрифт и радиусы — общие настройки
-оболочки (`[shell] font_family`, `corner_radius_scale`).
+форк делает Сёма (GitHub App агента ограничен репо `dotfox`), записи — в `docs/upstream.md` (решение Сёмы: «не забудь только об этом написать»).
+
+Шрифт и радиусы — общие настройки оболочки (`[shell] font_family`, `corner_radius_scale`).
 
 ### 4.6 Всплывашки и колокол (конфиг)
 
@@ -200,7 +202,7 @@ dotfox-notify <категория> <заголовок> [текст] --app <им
 | 3 бар | колокол | `"notifications"` в `[bar.default] end` перед `"control-center"`, `[widget.notifications] hide_when_no_unread = false` |
 | 5 VPN | щит покраснел, сессия NetBird | категории `vpn.*` уже совпадают с их дизайном (`docs/specs/2026-12-10-vpn-permanent-design.md:338`) |
 | 6 блокировка | общая сборка Noctalia | мои патчи — отдельные файлы в `noctalia/patches/`; `dotfoxN` поднимает тот, кто меняет; сборку и `make install` — по очереди (`scripts/agent/deploy`) |
-| docker (модуль) | `netpool watch` → `dotfox-notify network.conflict` | одна строка, с согласия Сёмы |
+| 5 VPN (модуль `docker/`) | `netpool watch` → `dotfox-notify network.conflict` | просьба через Сёму; сам не правлю |
 
 ## 5. Проверка (приёмка — на segfault)
 
