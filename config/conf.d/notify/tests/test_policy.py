@@ -29,7 +29,7 @@ SPEC_CATEGORIES = {"vpn.attention", "vpn.session-expiring", "vpn.session-expirin
 BYPASS = {"dotfox-vpn-attention", "dotfox-vpn-session-expiring-soon", "dotfox-timer-done", "dotfox-agent-waiting",
           "hermes-waiting"}
 SOUND = {"dotfox-timer-done"}
-LEGACY = {"dotfox-network-legacy": "x-dotfox.network"}   # netpool до перехода на dotfox-notify (задача 5)
+LEGACY = {}   # временные фильтры старых категорий (сейчас нет: netpool перешёл на network.conflict, 2386b46)
 
 # Заголовки Hermes Desktop (apps/desktop/src/i18n/{en,ru}.ts: approvalTitle, inputTitle, *TitleNamed)
 HERMES_WAITING = ["Approval needed", "Input needed", "Требуется одобрение", "Требуется ввод",

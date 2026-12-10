@@ -33,7 +33,6 @@ filter_order = [
   "dotfox-agent-waiting",
   "dotfox-agent-done",
   "dotfox-network-conflict",
-  "dotfox-network-legacy",
   "hermes-waiting",
   "hermes-other",
   "calendar",
@@ -86,14 +85,6 @@ play_sound = false
 # ── сеть Docker пересеклась с VPN (netpool, модуль docker) — чинится в перерыве ──
 [notification.filter.dotfox-network-conflict]         # active
 match = "x-dotfox.network.conflict"
-show_toast = true
-save_history = true
-play_sound = false
-
-# Временно: netpool пока шлёт старую категорию x-dotfox.network с urgency=critical. Убрать, когда
-# задача 5 переведёт его на `dotfox-notify network.conflict`.
-[notification.filter.dotfox-network-legacy]           # active
-match = "x-dotfox.network"
 show_toast = true
 save_history = true
 play_sound = false

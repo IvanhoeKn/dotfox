@@ -118,7 +118,7 @@ configuration`). Файл отдельный, чтобы не править о�
 | `vpn.attention` | time-sensitive, одна на вход в состояние, обновляет ту же (`--replace`) | щит VPN, задача 5 | категория уже в их дизайне |
 | `vpn.session-expiring` | passive | NetBird, задача 5 | так же |
 | `vpn.session-expiring.soon` | time-sensitive | NetBird, задача 5 | так же |
-| `network.conflict` | active | `netpool watch` (модуль `docker`) | сейчас шлёт `x-dotfox.network` critical. Просьба передана чату задачи 5 (модуль `docker/` их); до перехода — фильтр и на старую категорию `x-dotfox.network` с тем же уровнем active |
+| `network.conflict` | active | `netpool watch` (модуль `docker`) | задача 5 перевела `netpool` на `dotfox-notify network.conflict` (`2386b46`) |
 | `timer.done` | time-sensitive **+ звук** (единственное исключение из «звук = critical») | «Ритм», задача 2 | договориться |
 | `agent.waiting` | time-sensitive | свои агенты на ноутбуке через `dotfox-notify` (если появятся) | |
 | `agent.done` | passive | так же | |
