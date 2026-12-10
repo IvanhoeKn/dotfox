@@ -1,0 +1,135 @@
+# ~/.config/noctalia/notify.toml — симлинк из dotfiles (config/conf.d/notify/notify.toml).
+# Политика уведомлений всей машины: что всплывает, что молча уходит в историю, что звенит, что пробивает
+# «Фокус» (= «не беспокоить» Noctalia: Mod+N, «Ритм»). Noctalia читает все *.toml в ~/.config/noctalia/,
+# поэтому секции [notification] в noctalia/config.toml нет — она целиком здесь.
+# Дизайн и решения Сёмы: docs/specs/2026-12-10-notifications-design.md. Проверка: тесты модуля
+# (python3 -I -m unittest discover -s config/conf.d/notify/tests) и `noctalia config validate`.
+#
+# Уровни (как у Apple) — набор ключей фильтра:
+#   passive         show_toast=false                 молча в историю + точка на колоколе
+#   active          show_toast=true                  всплывает; в «Фокусе» копится
+#   time-sensitive  active + bypass_dnd=true         пробивает «Фокус», без звука
+#   critical        time-sensitive + play_sound=true (urgency=critical шлёт отправитель)
+# Звук — только у критичного и у таймера. play_sound у Noctalia по умолчанию true, поэтому он задан
+# у КАЖДОГО фильтра явно. allowed_urgencies не используем: при несовпадении он глушит уведомление целиком.
+#
+# Свои категории: фильтр dotfox-<категория через дефисы>, match = "x-dotfox.<категория>" (сравнение
+# категории точное). Отправители шлют через `dotfox-notify <категория> …` — он знает категории отсюда.
+# Новая категория = новый фильтр здесь + строка в filter_order (до чужих программ).
+
+[notification]
+keep_dismissed_in_history = true
+group_by_app = true
+show_progress_bar = true    # полоска оставшегося времени по верхнему краю всплывашки (нравится Сёме)
+position = "top_right"
+width = 360
+# Первый совпавший фильтр выигрывает: свои категории — первыми, чужие программы по имени — потом,
+# «всё остальное» — последним.
+filter_order = [
+  "dotfox-vpn-attention",
+  "dotfox-vpn-session-expiring-soon",
+  "dotfox-vpn-session-expiring",
+  "dotfox-timer-done",
+  "dotfox-agent-waiting",
+  "dotfox-agent-done",
+  "dotfox-network-conflict",
+  "dotfox-network-legacy",
+  "hermes-waiting",
+  "hermes-other",
+  "calendar",
+  "everything-else",
+]
+
+# ── VPN (задача 5): щит покраснел — один раз на вход в состояние; сессия NetBird истекает ──
+[notification.filter.dotfox-vpn-attention]            # time-sensitive
+match = "x-dotfox.vpn.attention"
+show_toast = true
+save_history = true
+play_sound = false
+bypass_dnd = true
+
+[notification.filter.dotfox-vpn-session-expiring-soon]  # time-sensitive: за минуты до конца
+match = "x-dotfox.vpn.session-expiring.soon"
+show_toast = true
+save_history = true
+play_sound = false
+bypass_dnd = true
+
+[notification.filter.dotfox-vpn-session-expiring]     # passive: заранее, молча
+match = "x-dotfox.vpn.session-expiring"
+show_toast = false
+save_history = true
+play_sound = false
+
+# ── «Ритм» (задача 2): конец работы / перерыва — единственный звук вне критичного ──
+[notification.filter.dotfox-timer-done]
+match = "x-dotfox.timer.done"
+show_toast = true
+save_history = false    # «перерыв!» в истории не нужен
+play_sound = true
+bypass_dnd = true
+
+# ── свои агенты на ноутбуке (если пошлют через dotfox-notify) ──
+[notification.filter.dotfox-agent-waiting]            # time-sensitive: агент стоит, пока не ответишь
+match = "x-dotfox.agent.waiting"
+show_toast = true
+save_history = true
+play_sound = false
+bypass_dnd = true
+
+[notification.filter.dotfox-agent-done]               # passive: закончил — заберёшь в перерыве
+match = "x-dotfox.agent.done"
+show_toast = false
+save_history = true
+play_sound = false
+
+# ── сеть Docker пересеклась с VPN (netpool, модуль docker) — чинится в перерыве ──
+[notification.filter.dotfox-network-conflict]         # active
+match = "x-dotfox.network.conflict"
+show_toast = true
+save_history = true
+play_sound = false
+
+# Временно: netpool пока шлёт старую категорию x-dotfox.network с urgency=critical. Убрать, когда
+# задача 5 переведёт его на `dotfox-notify network.conflict`.
+[notification.filter.dotfox-network-legacy]           # active
+match = "x-dotfox.network"
+show_toast = true
+save_history = true
+play_sound = false
+
+# ── Hermes Desktop: app «Hermes», без категории (apps/desktop/electron/notification-linux.ts) ──
+# Различаем по заголовку из переводов Hermes (apps/desktop/src/i18n/{en,ru}.ts: approvalTitle, inputTitle;
+# «… — <беседа>» начинается так же). Временно, до PR в Hermes с категориями (docs/upstream.md).
+[notification.filter.hermes-waiting]                  # time-sensitive: ждёт одобрения или ответа
+match = "hermes"
+match_content = "^(Approval needed|Input needed|Требуется одобрение|Требуется ввод)"
+show_toast = true
+save_history = true
+play_sound = false
+bypass_dnd = true
+
+[notification.filter.hermes-other]                    # passive: ответ готов, фоновая задача и т. п.
+match = "hermes"
+show_toast = false
+save_history = true
+play_sound = false
+
+# ── напоминания календаря Noctalia (app «Calendar»): решение Сёмы — пока выключено ──
+[notification.filter.calendar]
+enabled = false
+match = "calendar"
+show_toast = true
+save_history = true
+play_sound = false
+bypass_dnd = true
+
+# ── всё остальное (Telegram, браузер, …): всплывает, в истории, без звука, в «Фокусе» копится ──
+[notification.filter.everything-else]
+match_content = "^"     # совпадает с любым заголовком, даже пустым
+show_toast = true
+save_history = true
+play_sound = false
+
+[audio]
+enable_notification_sounds = true   # общий выключатель; кому звенеть — решают play_sound фильтров

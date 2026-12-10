@@ -1,0 +1,30 @@
+# Уведомления и «Фокус»: политика (правила Noctalia) + dotfox-notify для своих скриптов.
+# Дизайн: docs/specs/2026-12-10-notifications-design.md; план: docs/plans/2026-12-10-notifications.md.
+#
+#   notify.toml     вся секция [notification] Noctalia: уровни, кто пробивает «Фокус», звук только у
+#                   критичного и таймера. Noctalia подхватывает правку сама (~150 мс).
+#   dotfox-notify   `dotfox-notify <категория> <заголовок> [текст] --app <имя>` — для своих скриптов;
+#                   незарегистрированную категорию не пропустит. Тесты: tests/ (unittest).
+# «Фокус» = «не беспокоить» Noctalia: Mod+N (niri/config.kdl), «Ритм» — noctalia msg notification-dnd-set.
+#
+# Удалить: убрать папку → `mise bootstrap unapply` для неё (симлинк) + `sudo rm /usr/local/bin/dotfox-notify`;
+# журнал — ~/.local/state/dotfox/notify.log.
+
+[bootstrap.packages]
+"apt:libnotify-bin" = "latest"   # notify-send
+"apt:python3" = "latest"         # dotfox-notify (stdlib)
+
+[dotfiles]
+"~/.config/noctalia/notify.toml" = "notify.toml"
+
+# В /usr/local/bin, а не ~/.local/bin: его зовут службы, хуки Noctalia и скрипты других модулей.
+[bootstrap.files."/usr/local/bin/dotfox-notify"]
+source = "dotfox-notify"
+owner = "root"
+group = "root"
+mode = "0755"
+
+# Только предупреждение: правила из репо перекрыты настройками из GUI Noctalia (settings.toml).
+[bootstrap.hooks.final]
+description = "notify: правила уведомлений из репо не перекрыты настройками Noctalia"
+run = 'python3 -I "$HOME/.config/mise/conf.d/notify/dotfox-notify" doctor || true'
