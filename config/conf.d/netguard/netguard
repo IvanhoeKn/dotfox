@@ -57,6 +57,10 @@ STATUS_EVERY = 10        # с — состояние щита
 DNS_EVERY = 30           # с — проверка DNS (запрос через mihomo, случайное имя — мимо кэша)
 STALE = 60               # с — status.json старше: watch не работает → unknown
 NETBIRD_AGENT = "/usr/local/bin/netbird-agent"
+PORTAL_SOCK = "/run/netguard-portal/portal.sock"     # netguard-portal (окно входа в Wi-Fi)
+HOLD = 20                # с — красный должен продержаться, чтобы уведомить (мигание — не повод)
+PROBE_EVERY = 30         # с — «сеть просит вход?», пока VPN не достучаться
+PORTAL_RECHECK = 5       # с — пока страница входа открыта: вошёл ли уже
 
 VPN_PROVIDER = "/etc/mihomo/secret/vpn.yaml"     # выходы VPN (mihomo-render, из Битвардена)
 DNS_JSON = "/etc/mihomo/secret/dns.json"         # DNS машины (vpn-dns)
@@ -258,6 +262,7 @@ TEXT = {
         "killswitch_off.body": "Трафик может пойти мимо VPN.",
         "portal.title": "Сеть Wi-Fi просит вход",
         "portal.body": "Пока не войдёшь в сеть, VPN не подключится.",
+        "portal.action": "Войти в сеть",
         "no_exits_configured.title": "Нет выходов VPN",
         "no_exits_configured.body": "Добавь конфиг в папку VPN в Битвардене и запусти make secrets.",
         "exit_not_loaded.title": "Выход VPN не загрузился",
@@ -276,6 +281,7 @@ TEXT = {
         "killswitch_off.body": "Traffic may bypass the VPN.",
         "portal.title": "Wi-Fi network asks to sign in",
         "portal.body": "The VPN connects after you sign in to the network.",
+        "portal.action": "Sign in to network",
         "no_exits_configured.title": "No VPN exits",
         "no_exits_configured.body": "Add a config to the VPN folder in Bitwarden and run make secrets.",
         "exit_not_loaded.title": "VPN exit failed to load",
@@ -346,11 +352,33 @@ def unknown_status(why):
             "conflicts": []}
 
 
-def should_notify(prev, cur):
-    """Одно уведомление на вход в attention. Причина «нужен вход в NetBird» — уведомление netbird-agent (с кнопкой)."""
-    if cur["state"] != "attention" or (prev and prev["state"] == "attention"):
+def notify_decision(sent, cur, red_since, now):
+    """О какой причине уведомить сейчас (код) или None. sent — о чём уже уведомили в этом «красном».
+    Одно уведомление на вход в красный, если он держится HOLD с; страница входа в Wi-Fi — сразу и даже после
+    другого уведомления (у неё кнопка «Войти в сеть»). «Нужен вход в NetBird» — дело netbird-agent."""
+    if cur["state"] != "attention":
+        return None
+    codes = [r["code"] for r in cur["reasons"] if r["code"] != "netbird_login"]
+    if not codes:
+        return None
+    if codes[0] == "portal":
+        return None if sent == "portal" else "portal"
+    if sent is None and red_since is not None and now - red_since >= HOLD:
+        return codes[0]
+    return None
+
+
+def should_probe(st, uplink, portal, last_probe, now):
+    """Проверять ли «сеть просит вход?»: страница входа уже открыта — часто (вошёл ли); иначе только когда
+    VPN не достучаться (нет живого выхода или DNS молчит) и mihomo жив, не чаще раза в PROBE_EVERY."""
+    if not uplink:
         return False
-    return any(r["code"] != "netbird_login" for r in cur["reasons"])
+    if portal:
+        return now - last_probe >= PORTAL_RECHECK
+    codes = {r["code"] for r in st["reasons"]}
+    if "mihomo_down" in codes or not codes & {"no_exit", "dns_unreachable"}:
+        return False
+    return now - last_probe >= PROBE_EVERY
 
 
 def reason_text(reason, lg):
@@ -489,9 +517,93 @@ def netbird_facts():
         return []
 
 
+def uplink():
+    """Интерфейс маршрута по умолчанию с наименьшей метрикой (не TUN, не NetBird, не Docker)."""
+    best = None
+    for r in _ip_json("-4", "route", "show", "default"):
+        dev = r.get("dev", "")
+        if not dev or dev.startswith(SKIP_DEVS + NETBIRD_DEVS + OWN_DEVS):
+            continue
+        if best is None or r.get("metric", 0) < best[0]:
+            best = (r.get("metric", 0), dev)
+    return best[1] if best else None
+
+
+def link_dns(iface):
+    """DNS этой сети (из DHCP), как их знает systemd-resolved: `resolvectl dns <iface>`."""
+    try:
+        out = subprocess.run(["resolvectl", "dns", iface], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return re.findall(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", out.partition(":")[2])
+
+
+def portal_call(req, timeout=20):
+    import socket
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+            c.settimeout(timeout)
+            c.connect(PORTAL_SOCK)
+            c.sendall((json.dumps(req) + "\n").encode())
+            return json.loads(c.makefile().readline() or "{}")
+    except (OSError, ValueError) as e:
+        return {"error": str(e)}
+
+
+def portal_hole(iface, on):
+    """Дыра в kill switch для окна входа: интерфейс в набор portal_if (только для пользователя netguard-portal)."""
+    op = "add" if on else "delete"
+    subprocess.run(["nft", op, "element", "inet", "netguard", "portal_if", f'{{ "{iface}" }}'],
+                   capture_output=True)
+
+
+def mihomo_healthcheck(api):
+    """После входа в сеть — сразу перепроверить выходы VPN (иначе mihomo увидит их живыми только через минуты)."""
+    if api:
+        try:
+            _api_get(api, "/providers/proxies/vpn/healthcheck", timeout=15)
+        except (OSError, ValueError):
+            pass
+
+
 class StatusWriter:
     def __init__(self):
         self.dns_ok, self.dns_at = None, 0.0
+        self.portal_if, self.portal_url, self.portal_proxy, self.last_probe = None, None, None, 0.0
+
+    def _portal_end(self, api):
+        if self.portal_if:
+            portal_call({"cmd": "stop"})
+            portal_hole(self.portal_if, False)
+            print(f"netguard: страница входа в {self.portal_if} больше не нужна — окно закрыто, дыра снята",
+                  file=sys.stderr)
+        self.portal_if, self.portal_url = None, None
+        mihomo_healthcheck(api)
+        self.dns_at = 0.0
+
+    def _probe(self, st, api):
+        up = uplink()
+        if self.portal_if and up != self.portal_if:        # ушли из этой сети
+            self._portal_end(api)
+        now = time.monotonic()
+        if not should_probe(st, up, bool(self.portal_if), self.last_probe, now):
+            return
+        self.last_probe = now
+        dns = link_dns(up)
+        if not self.portal_if:
+            portal_hole(up, True)
+        r = portal_call({"cmd": "probe", "iface": up, "dns": dns})
+        res = r.get("result")
+        if res == "portal":
+            if not self.portal_if:
+                self.portal_proxy = portal_call({"cmd": "proxy", "iface": up, "dns": dns}).get("proxy")
+                print(f"netguard: сеть {up} просит вход — окно входа доступно", file=sys.stderr)
+            self.portal_if, self.portal_url = up, r.get("url")
+        elif self.portal_if:
+            if res == "ok":
+                self._portal_end(api)
+        else:
+            portal_hole(up, False)
 
     def write(self, conflicts):
         api = _mihomo_api()
@@ -502,13 +614,18 @@ class StatusWriter:
             self.dns_ok, self.dns_at = dns_probe(api), time.monotonic()
         prov = _json_file(VPN_PROVIDER) or {}
         dns = _json_file(DNS_JSON) or {}
-        st = compute_status({
+        facts = {
             "mihomo": m, "exits_configured": len(prov.get("proxies") or []),
             "killswitch": subprocess.run(["nft", "list", "table", "inet", "netguard"],
                                          capture_output=True).returncode == 0,
             "dns": {"ok": self.dns_ok, "server": dns.get("address", "")},
-            "conflicts": conflicts, "netbird": netbird_facts(), "portal": False,
-        })
+            "conflicts": conflicts, "netbird": netbird_facts(), "portal": bool(self.portal_if),
+        }
+        self._probe(compute_status(facts), api)
+        facts["portal"] = bool(self.portal_if)
+        st = compute_status(facts)
+        if self.portal_if:
+            st["portal_login"] = {"proxy": self.portal_proxy, "url": self.portal_url, "iface": self.portal_if}
         st["updated"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         _write(STATUS_JSON, json.dumps(st, ensure_ascii=False) + "\n")
         return st
@@ -537,29 +654,115 @@ def cmd_status():
     return 0
 
 
-def _send(title, body):
+def _send(title, body, action=None, on_action=None):
+    """Уведомление vpn.attention (одно на «красный», заменяет прежнее). С кнопкой — ждёт нажатия в потоке."""
+    import threading
     if shutil.which("dotfox-notify"):
         cmd = ["dotfox-notify", "vpn.attention", title, body, "--app", "VPN", "--icon", "network-vpn",
-               "--replace", "netguard"]
+               "--replace", "netguard"] + (["--action", f"go={action}"] if action else [])
     else:
-        cmd = ["notify-send", "-a", "VPN", "-c", "x-dotfox.vpn.attention", "-i", "network-vpn", title, body]
-    try:
-        subprocess.run(cmd, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"netguard: уведомление не ушло ({e})", file=sys.stderr)
+        cmd = ["notify-send", "-a", "VPN", "-c", "x-dotfox.vpn.attention", "-i", "network-vpn"] + \
+              (["-A", f"go={action}", "--wait"] if action else []) + [title, body]
+
+    def run():
+        try:
+            r = subprocess.run(cmd, capture_output=bool(action), text=True)
+            if action and on_action and (r.stdout or "").strip().splitlines()[-1:] == ["go"]:
+                on_action()
+        except OSError as e:
+            print(f"netguard: уведомление не ушло ({e})", file=sys.stderr)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+PORTAL_PREFS = """\
+// netguard: окно входа в Wi-Fi — временный профиль, всё через прокси netguard-portal (напрямую через Wi-Fi,
+// с DNS этой сети). Свой DNS-over-HTTPS и проверки Firefox выключены: имена резолвит прокси.
+user_pref("network.proxy.type", 1);
+user_pref("network.proxy.http", "{host}");
+user_pref("network.proxy.http_port", {port});
+user_pref("network.proxy.ssl", "{host}");
+user_pref("network.proxy.ssl_port", {port});
+user_pref("network.proxy.no_proxies_on", "");
+user_pref("network.trr.mode", 5);
+user_pref("network.captive-portal-service.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("app.update.auto", false);
+"""
+
+
+class PortalWindow:
+    """Отдельное окно Firefox для страницы входа в Wi-Fi; закрывается само, когда сеть пустила."""
+
+    def __init__(self):
+        self.proc = None
+
+    def open(self, login):
+        if self.proc and self.proc.poll() is None or not (login or {}).get("proxy"):
+            return
+        import tempfile
+        prof = tempfile.mkdtemp(prefix="netguard-portal-", dir=os.environ.get("XDG_RUNTIME_DIR"))
+        host, _, port = login["proxy"].rpartition(":")
+        with open(os.path.join(prof, "user.js"), "w", encoding="utf-8") as f:
+            f.write(PORTAL_PREFS.format(host=host, port=port))
+        url = login["url"]
+        self.proc = subprocess.Popen(["firefox", "--new-instance", "--no-remote", "--profile", prof,
+                                      "--name", "netguard-portal", url], start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.prof = prof
+
+    def close(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        if self.proc:
+            shutil.rmtree(self.prof, ignore_errors=True)
+        self.proc = None
 
 
 def cmd_notify():
+    """Пользовательская служба: одно уведомление на «красный»; страница входа в Wi-Fi — с кнопкой и окном."""
     lg = _lang(os.environ)
-    prev = None
+    sent, red_since = None, None
+    window = PortalWindow()
+    want_window = {"login": None}
     while True:
         cur = read_status()
-        if cur["state"] != "unknown":
-            if should_notify(prev, cur):
-                r = next(x for x in cur["reasons"] if x["code"] != "netbird_login")
-                _send(*reason_text(r, lg))
-            prev = cur
-        time.sleep(3)
+        now = time.monotonic()
+        if cur["state"] == "unknown":
+            time.sleep(3)
+            continue
+        if cur["state"] == "attention":
+            red_since = red_since or now
+            what = notify_decision(sent, cur, red_since, now)
+            if what:
+                r = next(x for x in cur["reasons"] if x["code"] == what)
+                if what == "portal":
+                    login = cur.get("portal_login")
+                    _send(*reason_text(r, lg), action=TEXT[lg]["portal.action"],
+                          on_action=lambda: want_window.update(login=login))
+                else:
+                    _send(*reason_text(r, lg))
+                sent = what
+        else:
+            sent, red_since = None, None
+        if cur.get("portal"):
+            if want_window["login"]:
+                window.open(want_window["login"])
+                want_window["login"] = None
+        else:
+            want_window["login"] = None
+            window.close()
+            if sent == "portal":
+                sent = None
+        time.sleep(1)
 
 
 def cmd_sync():

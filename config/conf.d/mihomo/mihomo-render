@@ -213,7 +213,7 @@ def _replace_value(line, value):
     return f"{m.group(1)}{value}{m.group(3)}" if m else line
 
 
-def assemble(base, dns, have_exits):
+def assemble(base, dns, have_exits, exclude_uids=()):
     out = []
     for line in base.splitlines(keepends=True):
         nl = "\n" if line.endswith("\n") else ""
@@ -226,6 +226,8 @@ def assemble(base, dns, have_exits):
             body = _replace_value(body, "[VPN, DIRECT]")
         elif have_exits and _mark(body, "vpn-only"):
             body = _replace_value(body, "[VPN, REJECT]")
+        elif exclude_uids and _mark(body, "exclude-uid"):
+            body = _replace_value(body, json.dumps(sorted(exclude_uids)))
         out.append(body + nl)
     return "".join(out)
 
@@ -299,6 +301,9 @@ def _read(path):
         return None
 
 
+BYPASS_USERS = ("netguard-portal",)   # tun.exclude-uid: netguard/netguard-portal (Wi-Fi со страницей входа)
+
+
 def cmd_assemble():
     base = _read(BASE_CONF)
     if base is None:
@@ -318,10 +323,18 @@ def cmd_assemble():
             have_exits = bool(json.loads(raw).get("proxies"))
         except ValueError:
             print("mihomo-render: vpn.yaml битый — выходов нет", file=sys.stderr)
+    # окно входа в Wi-Fi (netguard-portal) ходит мимо TUN — его пользователь, если он есть на машине
+    import pwd
+    uids = []
+    for user in BYPASS_USERS:
+        try:
+            uids.append(pwd.getpwnam(user).pw_uid)
+        except KeyError:
+            pass
     os.makedirs(os.path.dirname(OUT_CONF), exist_ok=True)
     tmp = OUT_CONF + ".new"
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(assemble(base, dns, have_exits))
+        f.write(assemble(base, dns, have_exits, uids))
     try:
         import grp
         os.chown(tmp, 0, grp.getgrnam("mihomo").gr_gid)

@@ -93,6 +93,8 @@ tun:
   dns-hijack:
     - any:53
     - tcp://any:53
+  # окно входа в Wi-Fi со страницей входа (netguard-portal) ходит мимо TUN: его uid подставляет mihomo-render
+  exclude-uid: []   # @render:exclude-uid
   route-exclude-address:         # константа протокола: link-local
     - 169.254.0.0/16
   # Остальные исключения — живые, из реестра netguard (/run/netguard/exclude-cidr.txt): сеть Wi-Fi, к которой

@@ -1,0 +1,31 @@
+# dotfiles (config/conf.d/netguard) → /etc/systemd/system/netguard-portal.service
+# Окно входа в Wi-Fi со страницей входа (кафе, гостиница) — спека docs/specs/2026-12-10-vpn-permanent-design.md §4.7.
+# Сам ничего не открывает: ждёт команд netguard watch (root) на /run/netguard-portal/portal.sock — проверить сеть,
+# включить/выключить прокси окна входа на 127.0.0.1. Наружу выходит только когда netguard открыл ему интерфейс
+# в kill switch (набор portal_if), мимо TUN (tun.exclude-uid), сокеты привязаны к интерфейсу Wi-Fi.
+[Unit]
+Description=netguard-portal: окно входа в Wi-Fi со страницей входа
+After=netguard-killswitch.service
+
+[Service]
+User=netguard-portal
+Group=netguard-portal
+ExecStart=/usr/local/sbin/netguard-portal serve
+RuntimeDirectory=netguard-portal
+RuntimeDirectoryMode=0700
+# привязать сокет к интерфейсу Wi-Fi (SO_BINDTODEVICE) — больше ничего
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

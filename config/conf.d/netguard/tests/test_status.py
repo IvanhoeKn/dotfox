@@ -91,6 +91,29 @@ class Status(unittest.TestCase):
         s = ng.compute_status(inp(portal=True, mihomo=mihomo(exits=(("awg-home", False, 0),))))
         self.assertEqual((s["reason"]["code"], s["action"], s["portal"]), ("portal", "portal_login", True))
 
+
+class PortalPolicy(unittest.TestCase):
+    """Когда проверять «сеть просит вход?» — только когда VPN не достучаться, и не чаще раза в PROBE_EVERY."""
+
+    def test_probe_when_vpn_unreachable(self):
+        s = ng.compute_status(inp(mihomo=mihomo(exits=(("awg-home", False, 0),))))
+        self.assertTrue(ng.should_probe(s, uplink="wlo1", portal=False, last_probe=0, now=1000))
+        self.assertFalse(ng.should_probe(s, uplink="wlo1", portal=False, last_probe=990, now=1000))
+        self.assertFalse(ng.should_probe(s, uplink=None, portal=False, last_probe=0, now=1000))
+
+    def test_probe_when_dns_dead(self):
+        s = ng.compute_status(inp(dns={"ok": False, "server": "x"}))
+        self.assertTrue(ng.should_probe(s, uplink="wlo1", portal=False, last_probe=0, now=1000))
+
+    def test_no_probe_when_fine_or_mihomo_down(self):
+        self.assertFalse(ng.should_probe(ng.compute_status(inp()), uplink="wlo1", portal=False, last_probe=0, now=1e6))
+        s = ng.compute_status(inp(mihomo=None))
+        self.assertFalse(ng.should_probe(s, uplink="wlo1", portal=False, last_probe=0, now=1e6))
+
+    def test_portal_rechecked_often(self):
+        s = ng.compute_status(inp(portal=True))
+        self.assertTrue(ng.should_probe(s, uplink="wlo1", portal=True, last_probe=1000 - ng.PORTAL_RECHECK, now=1000))
+
     def test_netbird_never_logged_in_is_not_red(self):
         # NeedsLogin (ещё не входил) — строка туннеля с кнопкой, а щит не красный
         s = ng.compute_status(inp(netbird=[nb("work", "login_required", "NeedsLogin")]))
@@ -108,20 +131,31 @@ class Status(unittest.TestCase):
 
 
 class Notify(unittest.TestCase):
-    def test_transition_only(self):
-        red = ng.compute_status(inp(killswitch=False))
-        ok = ng.compute_status(inp())
-        self.assertTrue(ng.should_notify(ok, red))
-        self.assertFalse(ng.should_notify(red, red))
-        self.assertFalse(ng.should_notify(red, ok))
-        self.assertTrue(ng.should_notify(None, red))        # вошёл в сессию, а щит уже красный
+    RED = ng.compute_status(inp(killswitch=False))
+    OK = ng.compute_status(inp())
+
+    def test_once_after_hold(self):
+        # красный держится HOLD секунд — одно уведомление (мигание на секунду — не повод)
+        self.assertIsNone(ng.notify_decision(None, self.RED, red_since=100, now=105))
+        self.assertEqual(ng.notify_decision(None, self.RED, red_since=100, now=100 + ng.HOLD), "killswitch_off")
+        self.assertIsNone(ng.notify_decision("killswitch_off", self.RED, red_since=100, now=500))
+
+    def test_green_is_quiet(self):
+        self.assertIsNone(ng.notify_decision(None, self.OK, red_since=None, now=1))
+
+    def test_portal_immediately_even_after_other_red(self):
+        # нет связи с VPN → через секунды нашлась страница входа: её уведомление с кнопкой — сразу
+        p = ng.compute_status(inp(portal=True, mihomo=mihomo(exits=(("awg-home", False, 0),))))
+        self.assertEqual(ng.notify_decision(None, p, red_since=100, now=101), "portal")
+        self.assertEqual(ng.notify_decision("no_exit", p, red_since=100, now=140), "portal")
+        self.assertIsNone(ng.notify_decision("portal", p, red_since=100, now=150))
 
     def test_netbird_only_is_netbird_agents_job(self):
         red = ng.compute_status(inp(netbird=[nb("home", "login_required", "SessionExpired")]))
-        self.assertFalse(ng.should_notify(ng.compute_status(inp()), red))
+        self.assertIsNone(ng.notify_decision(None, red, red_since=0, now=1000))
 
     def test_unknown_is_quiet(self):
-        self.assertFalse(ng.should_notify(None, ng.unknown_status("x")))
+        self.assertIsNone(ng.notify_decision(None, ng.unknown_status("x"), red_since=0, now=1000))
 
     def test_texts_both_languages(self):
         self.assertEqual(set(ng.TEXT["ru"]), set(ng.TEXT["en"]))

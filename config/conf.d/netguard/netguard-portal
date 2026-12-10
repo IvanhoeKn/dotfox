@@ -1,0 +1,306 @@
+#!/usr/bin/python3 -I
+"""netguard-portal — вход в Wi-Fi со страницей входа (кафе, гостиница), вариант B спеки (§4.7).
+dotfiles (config/conf.d/netguard) → /usr/local/sbin/netguard-portal; служба netguard-portal (system).
+
+Как у captive-browser Ф. Вальсорды (github.com/FiloSottile/captive-browser) и у Android/macOS: страница входа
+открывается в ОТДЕЛЬНОМ окне браузера, которое ходит напрямую через Wi-Fi и с DNS этой сети, а не через VPN.
+Остальные программы всё это время заблокированы kill switch.
+
+Работает от своего пользователя netguard-portal:
+  • mihomo не заворачивает его трафик в TUN (tun.exclude-uid, подставляет mihomo-render);
+  • kill switch выпускает его наружу только через интерфейсы из набора portal_if — набор пуст, пока netguard не
+    решит проверить сеть или не увидит страницу входа (дыра только на это время);
+  • сокеты привязаны к интерфейсу Wi-Fi (SO_BINDTODEVICE, CAP_NET_RAW), имена — у DNS этой сети (из DHCP).
+
+Управление — только root (netguard watch), unix-сокет /run/netguard-portal/portal.sock, строка JSON → строка JSON:
+  {"cmd": "probe", "iface": "wlo1", "dns": ["192.168.0.1"]}  → {"result": "ok|portal|offline", "url": …}
+  {"cmd": "proxy", "iface": "wlo1", "dns": [...]}            → HTTP-прокси на 127.0.0.1:PROXY_PORT для окна входа
+  {"cmd": "stop"}                                            → прокси выключен
+Тесты: tests/test_portal.py.
+"""
+import json
+import os
+import random
+import re
+import socket
+import struct
+import sys
+import threading
+import urllib.parse
+
+CONTROL = os.environ.get("NETGUARD_PORTAL_SOCK", "/run/netguard-portal/portal.sock")   # RuntimeDirectory службы
+PROXY_PORT = 1091            # прокси окна входа (только loopback); netguard кладёт его в status.json
+# Проверка связности — та же, что у Firefox (captivedetect.canonicalURL / success.txt): окно входа — Firefox,
+# и порталы её знают. Ответ «success» — сеть свободна; переадресация или другой ответ — страница входа.
+PROBE_URL = "http://detectportal.firefox.com/success.txt"
+PROBE_OK = "success"
+TIMEOUT = 6
+
+
+# ---------- чистая логика ----------
+
+def dns_query(name, qid):
+    """Запрос A (RFC 1035): заголовок, вопрос."""
+    q = b"".join(bytes([len(p)]) + p.encode("idna") for p in name.rstrip(".").split(".")) + b"\0"
+    return struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + q + struct.pack(">HH", 1, 1)
+
+
+def _skip_name(buf, off):
+    while True:
+        ln = buf[off]
+        if ln == 0:
+            return off + 1
+        if ln & 0xC0 == 0xC0:
+            return off + 2
+        off += 1 + ln
+
+
+def dns_answers(buf, qid):
+    """Адреса A из ответа; [] — нет адресов или ошибка; ValueError — чужой/битый ответ."""
+    if len(buf) < 12:
+        raise ValueError("short")
+    rid, flags, qd, an = struct.unpack(">HHHH", buf[:8])
+    if rid != qid or not flags & 0x8000:
+        raise ValueError("not our answer")
+    if flags & 0x000F:
+        return []
+    off = 12
+    for _ in range(qd):
+        off = _skip_name(buf, off) + 4
+    out = []
+    for _ in range(an):
+        off = _skip_name(buf, off)
+        typ, cls, _ttl, rdlen = struct.unpack(">HHIH", buf[off:off + 10])
+        off += 10
+        if typ == 1 and cls == 1 and rdlen == 4:
+            out.append(socket.inet_ntoa(buf[off:off + 4]))
+        off += rdlen
+    return out
+
+
+def classify(status, headers, body):
+    """Ответ на проверку → (result, url). headers — dict в нижнем регистре."""
+    if status in (301, 302, 303, 307, 308) and headers.get("location"):
+        return "portal", urllib.parse.urljoin(PROBE_URL, headers["location"])
+    if status == 200 and body.strip() == PROBE_OK:
+        return "ok", None
+    return "portal", PROBE_URL
+
+
+def rewrite_request(head):
+    """Первая строка и заголовки запроса к прокси → (host, port, новая голова) для прямого соединения.
+    Абсолютный URI → путь; Proxy-* заголовки убираем; Connection: close — одно соединение на запрос."""
+    lines = head.split("\r\n")
+    method, uri, ver = lines[0].split(" ", 2)
+    u = urllib.parse.urlsplit(uri)
+    if u.scheme != "http" or not u.hostname:
+        raise ValueError("only absolute http:// URIs")
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    keep = [ln for ln in lines[1:] if ln and not re.match(r"(?i)^(proxy-[a-z-]+|connection|keep-alive)\s*:", ln)]
+    new = "\r\n".join([f"{method} {path} {ver}", *keep, "Connection: close", "", ""])
+    return u.hostname, u.port or 80, new
+
+
+# ---------- сеть ----------
+
+class Link:
+    """Выход наружу через один интерфейс: сокеты привязаны к нему, имена — у его DNS."""
+
+    def __init__(self, iface, dns):
+        self.iface, self.dns = iface, list(dns)
+
+    def _bind(self, s):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.iface.encode())
+
+    def resolve(self, host):
+        try:
+            socket.inet_aton(host)
+            return [host]
+        except OSError:
+            pass
+        for server in self.dns:
+            qid = random.randrange(65536)
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                self._bind(s)
+                s.settimeout(3)
+                s.sendto(dns_query(host, qid), (server, 53))
+                for _ in range(3):
+                    try:
+                        return dns_answers(s.recv(4096), qid)
+                    except ValueError:
+                        continue
+            except OSError:
+                continue
+            finally:
+                s.close()
+        return []
+
+    def connect(self, host, port):
+        last = OSError(f"{host}: нет адреса")
+        for ip in self.resolve(host):
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                self._bind(s)
+                s.settimeout(TIMEOUT)
+                s.connect((ip, port))
+                s.settimeout(None)
+                return s
+            except OSError as e:
+                s.close()
+                last = e
+        raise last
+
+    def probe(self):
+        u = urllib.parse.urlsplit(PROBE_URL)
+        try:
+            s = self.connect(u.hostname, u.port or 80)
+        except OSError:
+            return "offline", None
+        try:
+            s.settimeout(TIMEOUT)
+            s.sendall(f"GET {u.path} HTTP/1.1\r\nHost: {u.hostname}\r\nUser-Agent: netguard-portal\r\n"
+                      "Connection: close\r\n\r\n".encode())
+            data = b""
+            while len(data) < 65536:
+                chunk = s.recv(8192)
+                if not chunk:
+                    break
+                data += chunk
+        except OSError:
+            return "offline", None
+        finally:
+            s.close()
+        head, _, body = data.partition(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        try:
+            status = int(lines[0].split()[1])
+        except (IndexError, ValueError):
+            return "portal", PROBE_URL
+        headers = {k.strip().lower(): v.strip() for k, _, v in (ln.partition(":") for ln in lines[1:])}
+        return classify(status, headers, body.decode("utf-8", "replace"))
+
+
+def _pipe(a, b):
+    try:
+        while True:
+            d = a.recv(65536)
+            if not d:
+                break
+            b.sendall(d)
+    except OSError:
+        pass
+    finally:
+        for s in (a, b):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+class Proxy:
+    def __init__(self):
+        self.srv = None
+        self.link = None
+
+    def start(self, link):
+        self.link = link
+        if self.srv:
+            return
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", PROXY_PORT))
+        srv.listen(64)
+        self.srv = srv
+        threading.Thread(target=self._accept, args=(srv,), daemon=True).start()
+
+    def stop(self):
+        if self.srv:
+            try:
+                self.srv.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self.srv.close()
+            self.srv = None
+
+    def _accept(self, srv):
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+
+    def _client(self, c):
+        try:
+            data = b""
+            while b"\r\n\r\n" not in data and len(data) < 65536:
+                chunk = c.recv(8192)
+                if not chunk:
+                    return
+                data += chunk
+            head, _, rest = data.partition(b"\r\n\r\n")
+            first = head.split(b"\r\n", 1)[0].decode("latin-1")
+            if first.upper().startswith("CONNECT "):
+                host, _, port = first.split()[1].rpartition(":")
+                up = self.link.connect(host.strip("[]"), int(port))
+                c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                if rest:
+                    up.sendall(rest)
+            else:
+                host, port, new = rewrite_request(head.decode("latin-1"))
+                up = self.link.connect(host, port)
+                up.sendall(new.encode("latin-1") + rest)
+            threading.Thread(target=_pipe, args=(up, c), daemon=True).start()
+            _pipe(c, up)
+        except (OSError, ValueError) as e:
+            try:
+                c.sendall(f"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n{e}\n".encode())
+            except OSError:
+                pass
+            c.close()
+
+
+def serve():
+    proxy = Proxy()
+    try:
+        os.unlink(CONTROL)
+    except FileNotFoundError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o177)
+    srv.bind(CONTROL)           # 0600: управлять может только root (и сам netguard-portal)
+    os.umask(old)
+    srv.listen(4)
+    while True:
+        c, _ = srv.accept()
+        with c:
+            try:
+                req = json.loads(c.makefile().readline())
+                cmd = req.get("cmd")
+                if cmd in ("probe", "proxy"):
+                    link = Link(req["iface"], req.get("dns", []))
+                    if cmd == "probe":
+                        res, url = link.probe()
+                        out = {"result": res, "url": url}
+                    else:
+                        proxy.start(link)
+                        out = {"proxy": f"127.0.0.1:{PROXY_PORT}"}
+                elif cmd == "stop":
+                    proxy.stop()
+                    out = {"stopped": True}
+                else:
+                    out = {"error": "unknown cmd"}
+            except (ValueError, KeyError, OSError) as e:
+                out = {"error": str(e)}
+            try:
+                c.sendall((json.dumps(out) + "\n").encode())
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "serve":
+        serve()
+    print(__doc__.split("\n\n")[0], file=sys.stderr)
+    sys.exit(2)

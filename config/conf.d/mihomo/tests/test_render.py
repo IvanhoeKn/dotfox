@@ -150,6 +150,12 @@ class Assemble(unittest.TestCase):
     def test_no_secrets_keeps_base(self):
         self.assertEqual(mr.assemble(BASE, None, False), BASE)
 
+    def test_exclude_uid(self):
+        base = "tun:\n  exclude-uid: []   # @render:exclude-uid\n"
+        self.assertEqual(mr.assemble(base, None, False, [997]),
+                         "tun:\n  exclude-uid: [997]   # @render:exclude-uid\n")
+        self.assertEqual(mr.assemble(base, None, False, []), base)
+
     def test_dns_via_exit(self):
         out = mr.assemble(BASE, {"address": "172.29.172.254", "via": "awg-home"}, False)
         self.assertIn('  nameserver: ["172.29.172.254#awg-home"]   # @render:dns', out)

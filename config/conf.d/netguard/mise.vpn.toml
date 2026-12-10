@@ -13,6 +13,12 @@
 [bootstrap.packages]
 "apt:nftables" = "latest"
 
+# Пользователь окна входа в Wi-Fi (netguard-portal): на него ссылаются kill switch (meta skuid) и mihomo
+# (tun.exclude-uid) — он должен быть ДО того, как они загрузятся, поэтому до пакетов и файлов.
+[bootstrap.hooks.pre-packages]
+description = "netguard: системный пользователь netguard-portal (окно входа в Wi-Fi)"
+run = 'getent passwd netguard-portal >/dev/null || sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --comment "netguard Wi-Fi portal login" netguard-portal'
+
 [bootstrap.directories."/etc/netguard"]
 mode = "0755"
 
@@ -69,6 +75,27 @@ mode = "0755"
 # Жёсткий режим. Правка правил → перезапуск юнита: таблица пересоздаётся атомарно, наборы заполняет
 # ExecStartPost (netguard sync) — SSH из локалки переживает это за доли секунды.
 [bootstrap.services.netguard-killswitch]
+state = "running"
+enabled = true
+on_change = "restart"
+
+# Wi-Fi со страницей входа (кафе): проверка «сеть просит вход?» и прокси окна входа мимо VPN — по командам
+# netguard watch. Спека §4.7.
+[bootstrap.files."/usr/local/sbin/netguard-portal"]
+source = "netguard-portal"
+owner = "root"
+group = "root"
+mode = "0755"
+notify = ["netguard-portal"]
+
+[bootstrap.files."/etc/systemd/system/netguard-portal.service"]
+source = "netguard-portal.service"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["netguard-portal"]
+
+[bootstrap.services.netguard-portal]
 state = "running"
 enabled = true
 on_change = "restart"
