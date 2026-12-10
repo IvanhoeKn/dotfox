@@ -1,0 +1,33 @@
+# Окно одобрения посредника секретов (secret-brokerd, docs/backlog.md п. 65).
+# Брокер открывает панель сам: `noctalia msg panel-open dotfox/secret-approve:approve <id запроса>`;
+# панель читает запрос `sb approver show <id>` и отвечает `sb approver decide <id> …`. Значений секретов
+# панель не видит никогда. Брокер верит ответу, только если в цепочке ответчика есть /usr/bin/noctalia.
+#
+# Панель, а не уведомление: работает и в «Фокусе» (DND), слой overlay — поверх полноэкранных окон.
+# plugin_api 43: layer в манифесте (30), height = "content" (42), роли surface_container (43).
+
+id = "dotfox/secret-approve"
+name = "Secret approval"
+version = "0.1.0"
+plugin_api = 43
+author = "dotfox"
+license = "MIT"
+icon = "lock"
+description = "Approve or deny secret requests from secret-brokerd (sb)."
+dependencies = ["sb"]
+tags = ["privacy"]
+
+[[panel]]
+id = "approve"
+entry = "approve.luau"
+width = 440
+height = "content"
+max_height = 640
+placement = "floating"
+position = "center"
+layer = "overlay"
+keyboard_focus = "exclusive"
+# промах мышью мимо окна не должен ни разрешать, ни отклонять
+dismiss_on_outside_click = false
+# Enter = «Разрешить» (после задержки против промаха); Esc закрывает панель хостом → «Отклонить»
+capture_keys = ["Return"]

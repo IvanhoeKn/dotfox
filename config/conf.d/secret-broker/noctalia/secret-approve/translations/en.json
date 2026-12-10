@@ -1,0 +1,56 @@
+{
+  "plural_rule": "en",
+  "and": " and ",
+  "loading": "Loading the request…",
+  "title": {
+    "one": "{who} wants {fields}",
+    "many": "{who} wants access to several items"
+  },
+  "who": {
+    "remote": "A process over SSH",
+    "program": "Program “{name}”",
+    "via_ssh": "over SSH"
+  },
+  "field": {
+    "password": "the password",
+    "username": "the username",
+    "totp": "the TOTP code",
+    "notes": "the notes",
+    "uri": "the URI",
+    "custom": "field “{name}”"
+  },
+  "fact": {
+    "who": "Who",
+    "delivery": "Goes to",
+    "command": "Command",
+    "cwd": "Folder",
+    "program": "Program",
+    "chain": "Process chain",
+    "reason": "Why",
+    "rule": "Rule",
+    "request": "Request"
+  },
+  "delivery": {
+    "env": "the command’s environment",
+    "stdout": "output — the model will see the value"
+  },
+  "reason": {
+    "unverified": "as stated by the program, not verified"
+  },
+  "timer": "Denied in {s} s if you don’t answer",
+  "queue": "{n} more waiting",
+  "button": {
+    "allow": "Allow",
+    "allow_ttl": {
+      "one": "For {n} Minute",
+      "other": "For {n} Minutes"
+    },
+    "deny": "Deny",
+    "details": "Details",
+    "hide_details": "Hide Details",
+    "close": "Close"
+  },
+  "error": {
+    "bad_reply": "The broker sent an unexpected reply; the request will be denied"
+  }
+}

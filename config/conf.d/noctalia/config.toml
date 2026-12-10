@@ -200,8 +200,19 @@ background = false
 # Плагины: только прочитанные и без автообновления (docs/plan.md). Обновлять — руками:
 # прочитать дифф в official-plugins, потом `noctalia msg plugins update official`.
 [plugins]
-enabled = ["noctalia/bitwarden"]   # прочитан на коммите official-plugins 4d299c2 (2026-12-10), v1.5.0
+enabled = [
+  "noctalia/bitwarden",      # прочитан на коммите official-plugins 4d299c2 (2026-12-10), v1.5.0
+  "dotfox/secret-approve",   # наш: окно одобрения посредника секретов (secret-broker/noctalia/)
+]
 auto_update = "none"
+
+# Свои плагины — папкой из репо (источник path: Noctalia её только читает, git-операций нет,
+# обновляются вместе с репо). Правка .luau подхватывается сама, plugin.toml — после config-reload.
+[[plugins.source]]
+name = "dotfox"
+kind = "path"
+location = "~/.config/mise/conf.d/secret-broker/noctalia"
+enabled = true
 
 # Bitwarden в лаунчере (/bw, Super+\). Работает через `bw serve` на 127.0.0.1 — пока сейф открыт, любая
 # локальная программа может читать пароли, поэтому сейф закрывается сам через 30 минут.
