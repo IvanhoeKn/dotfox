@@ -1,0 +1,33 @@
+# LibreWolf — второй браузер: приватность, «резать всё», подмена часового пояса (docs/plan.md, раздел 5).
+# Репозиторий repo.librewolf.net. Официальная инструкция (librewolf.net/installation/debian и главная
+# repo.librewolf.net) — через extrepo; берём тот же репо и ключ напрямую, как у netbird/firefox:
+# декларативно, с отпечатком, без лишнего пакета extrepo и хука `extrepo enable`.
+#   репо  https://repo.librewolf.net librewolf main (amd64, arm64) — как в extrepo-data
+#         (salsa.debian.org/extrepo-team/extrepo-data, repos/debian/librewolf.yaml), проверено 2026-12-10
+#   ключ  https://repo.librewolf.net/pubkey.gpg (его же указывает librewolf.repo для dnf)
+#         662E 3CDD 6FE3 2900 2D0C A5BB 4033 9DD8 2B12 EF16 — отпечаток напечатан на repo.librewolf.net,
+#         совпадает с ключом в extrepo-data. «LibreWolf Maintainers <gpg@librewolf.net>», RSA 4096,
+#         2022-05-14, без срока. InRelease подписан ПОДКЛЮЧОМ 4DD4 BBEC ABD3 2E79 8CC7 7A40 4798 1EA7 3D0E 1C63
+#         (проверено gpgv, 2026-12-10).
+# ⚠️ Первый источник в репо, где репо подписан подключом. Если `apt-get update` скажет «not bound» /
+# NO_PUBKEY (как было с ключом Noctalia, см. noctalia/mise.desktop.toml) — сделать так же, как там:
+# свой .sources + ключ .asc через [bootstrap.files].
+[bootstrap.apt.sources.librewolf]
+uris = "https://repo.librewolf.net"
+suites = "librewolf"
+components = "main"
+architectures = "amd64"
+key = "https://repo.librewolf.net/pubkey.gpg"
+fingerprint = "662E 3CDD 6FE3 2900 2D0C A5BB 4033 9DD8 2B12 EF16"
+
+[bootstrap.packages]
+"apt:librewolf" = "latest"   # Recommends у пакета нет; ~155 МБ .deb
+
+# postinst пакета регистрирует librewolf в update-alternatives x-www-browser (приоритет 70). Браузер
+# по умолчанию для ссылок (xdg-open) это не меняет — он задаётся через mimeapps.list.
+#
+# 1Password в LibreWolf: приложение по умолчанию доверяет только известным браузерам. Если понадобится
+# расширение 1Password со связью с приложением — дописать `librewolf` в /etc/1password/custom_allowed_browsers.
+#
+# Пояс времени: resistFingerprinting всегда отдаёт UTC; нужный пояс — RFP выключить и запускать
+# `TZ=Europe/Berlin librewolf` (ярлыки/бинды niri — отдельная задача, docs/plan.md раздел 5).

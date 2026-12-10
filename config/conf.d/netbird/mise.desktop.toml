@@ -1,0 +1,21 @@
+# netbird-ui — приложение NetBird с значком в трее (docs/plans/2026-12-10-vpn-stack.md, этап 3).
+#
+# ⚠️ Зависит от слоя vpn: источник [bootstrap.apt.sources.netbird] и сам демон netbird описаны в
+# mise.vpn.toml рядом. Источник здесь НЕ повторяем, чтобы ключ был в одном месте. Машина со слоем
+# desktop, но без vpn (сейчас work-laptop), упадёт на установке: «Unable to locate package netbird-ui».
+# Перед установкой work-laptop — добавить ему слой vpn или повторить здесь блок источника
+# (одинаковое имя в двух слоях — одна запись: побеждает слой правее; но тогда netbird встанет и без
+# слоя vpn, и его postinst сам запустит демон).
+#
+# Docs: docs.netbird.io/get-started/install/linux (проверено 2026-12-10) — приложение (с v0.75.0, GTK 4 +
+# WebKitGTK 6.0) на Debian 13+ ставить вместе с libgtk-4-1 libwebkitgtk-6.0-4 xdg-utils. В 0.85.0 они уже
+# в Depends пакета, но пишем явно, как в доке. netbird-ui тянет netbird (>= 0.75.0) — он и так из слоя vpn.
+#
+# Пока демон выключен (этап 0–2, mise.vpn.toml), приложение покажет, что не может подключиться к демону.
+# Автозапуска пакет не кладёт (только ярлык org.wails.netbird.desktop) — значок в трее после входа
+# появится, только если добавить `spawn-at-startup "netbird-ui"` в niri (этап 3, не здесь).
+[bootstrap.packages]
+"apt:netbird-ui" = "latest"
+"apt:libgtk-4-1" = "latest"
+"apt:libwebkitgtk-6.0-4" = "latest"
+"apt:xdg-utils" = "latest"

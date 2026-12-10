@@ -1,0 +1,43 @@
+# Telegram Desktop — официальная сборка с telegram.org (docs/plan.md, раздел 3, «Приложения на ноутбуке»).
+#
+# Почему так: в Debian 13 есть только 5.7.2 (trixie-backports) — сильно отстаёт; Flatpak не используем.
+# Официальный архив — готовая сборка со встроенным автообновлением.
+# Ставим в ДОМАШНИЙ каталог ~/.local/opt/Telegram (не /opt): апдейтер переписывает файлы рядом с
+# бинарником, каталог должен быть доступен пользователю на запись. Первую установку делает setup.sh
+# (версия + sha256), дальше версию ведёт сам Telegram — хук уже стоящую копию не трогает (не откатывает).
+# Пункт в лаунчере и иконки Telegram пишет сам при каждом запуске (~/.local/share/applications/
+# org.telegram.desktop._<хеш>.desktop); до первого запуска — временный telegram.desktop от setup.sh.
+# Данные (вход, кеш) — ~/.local/share/TelegramDesktop.
+#
+# Удалить: убрать файл → rm -rf ~/.local/opt/Telegram ~/.local/bin/telegram \
+#   ~/.local/share/applications/*telegram.desktop* ~/.local/share/dbus-1/services/org.telegram.desktop*
+#   (+ ~/.local/share/TelegramDesktop — это вход и кеш).
+
+# Библиотеки, которых нет внутри архива (2026-12-10, v7.5.2, разбор ELF):
+#   • обязательные (DT_NEEDED, без них не стартует): pango, cairo, fontconfig, freetype, glib;
+#   • грузятся на лету: OpenGL/EGL (рисование), Wayland (окно под niri), PulseAudio-клиент (звонки
+#     через pipewire-pulse). На свежем минимальном Debian libOpenGL.so.0 (libopengl0) обычно нет.
+# libxcb-cursor0 сборке не нужен (бинарник на него не ссылается); X11-библиотеки (libxcb-keysyms1,
+# libxcb-record0, libX11-xcb1) — только для запуска под X11, под niri Telegram работает в Wayland.
+# Не ставим (по желанию): libenchant-2-2 — проверка орфографии; libwebkitgtk-6.0-4 — встроенный
+# браузер мини-приложений ботов (тяжёлый).
+[bootstrap.packages]
+"apt:libpango-1.0-0" = "latest"
+"apt:libpangocairo-1.0-0" = "latest"
+"apt:libpangoft2-1.0-0" = "latest"
+"apt:libcairo2" = "latest"
+"apt:libfontconfig1" = "latest"
+"apt:libfreetype6" = "latest"
+"apt:libglib2.0-0t64" = "latest"
+"apt:libopengl0" = "latest"
+"apt:libegl1" = "latest"
+"apt:libwayland-egl1" = "latest"
+"apt:libwayland-cursor0" = "latest"
+"apt:libpulse0" = "latest"
+"apt:xz-utils" = "latest"   # распаковать архив .tar.xz
+
+# Скачать и поставить (идемпотентно: уже стоит — ничего не делает). Запускается от пользователя, без sudo.
+# ~/.config/mise — симлинк на config/ репо (Makefile, --config-dir config).
+[bootstrap.hooks.post-packages]
+description = "Telegram: первая установка в ~/.local/opt/Telegram (sha256), дальше обновляется сам"
+run = 'sh "$HOME/.config/mise/conf.d/telegram/setup.sh"'

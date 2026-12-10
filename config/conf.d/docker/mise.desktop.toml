@@ -1,0 +1,92 @@
+# Docker Engine — из официального APT-репозитория Docker (не docker.io из Debian: тот отстаёт,
+# и Docker просит его удалить). Инструкция: https://docs.docker.com/engine/install/debian/
+# (Debian 13 trixie поддерживается, пакеты те же, что в инструкции).
+#
+# Ключ https://download.docker.com/linux/debian/gpg — «Docker Release (CE deb) <docker@docker.com>»,
+# RSA 4096, 2017-02-22, без срока: 9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88; подписывает
+# подключ D330 6A01 8370 199E 527A E799 7EA0 A9C3 F273 FCD8. На странице установки отпечаток не
+# напечатан — снят с самого ключа, им проверена подпись dists/trixie/InRelease (gpgv, 2026-12-10);
+# тот же отпечаток в примере Docker-репо в доках mise (bootstrap/packages/apt.html).
+# В trixie/stable на 2026-12-10: docker-ce 5:29.10.1, containerd.io 2.4.2, buildx 0.39.1, compose 5.8.1.
+#
+# Удалить: убрать файл → `sudo apt purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin
+# docker-compose-plugin` + `sudo rm /etc/apt/sources.list.d/mise-docker.sources` (apt mise не откатывает);
+# данные: /var/lib/docker, /var/lib/containerd.
+#
+# ── Docker и VPN-стек (mihomo TUN + kill switch netguard), разбор от 2026-12-10 ──────────────────────
+# • Трафик контейнеров наружу идёт через mihomo. Он не «исходящий» хоста, а транзитный (docker0 →
+#   forward → Wi-Fi), но auto-redirect mihomo ловит его в prerouting: TCP — redirect в mihomo, UDP/ICMP —
+#   меткой в TUN (исходники sing-tun v0.4.29: redirect_nftables.go). sing-box прямо пишет, что
+#   auto_redirect «avoids conflicts between TUN and Docker bridge networks». PROCESS-NAME-правила для
+#   контейнеров не работают (процесса на хосте нет) — только домены/IP.
+# • Подсети Docker обязаны лежать в 172.16.0.0/12: этот диапазон исключён из TUN (route-exclude-address
+#   в mihomo/config.yaml) и разрешён kill switch'ом (set lan4). Иначе хост → контейнер ушёл бы в TUN,
+#   а опубликованные порты (DNAT в 172.17.x) перехватывались бы mihomo. Поэтому ниже daemon.json:
+#   пул 172.17.0.0/16 кусками /24, без запасного 192.168.0.0/16 у Docker по умолчанию (пересекается
+#   с домашними сетями).
+# • ⚠️ Kill switch (netguard/killswitch.nft) висит только на хуке output. Транзит контейнеров его не
+#   проходит: упал mihomo (его nftables-таблица и ip rule исчезли) — контейнеры пойдут в интернет напрямую
+#   через MASQUERADE Docker. Нужна цепочка forward в netguard (предложение — в отчёте, файл не правлен).
+# • Правила Docker (iptables-nft: таблицы ip filter / ip nat) и mihomo/netguard (свои таблицы inet)
+#   не пересекаются. Нельзя: включать nftables.service со стоковым /etc/nftables.conf — там
+#   `flush ruleset`, он снесёт таблицы Docker и mihomo. Бэкенд firewall-backend=nftables у Docker 29
+#   экспериментальный — не включаем.
+# • DNS контейнеров: Docker берёт апстримы systemd-resolved (не 127.x). Адрес роутера (192.168.x) —
+#   в исключениях TUN, такой DNS пойдёт мимо mihomo. На этапе 2 (TUN включён) решить: "dns" в daemon.json
+#   на публичный адрес (его перехватит dns-hijack mihomo) — ❓ проверить на машине.
+
+[bootstrap.apt.sources.docker]
+uris = "https://download.docker.com/linux/debian"
+suites = "trixie"
+components = "stable"
+architectures = "amd64"
+key = "https://download.docker.com/linux/debian/gpg"
+fingerprint = "9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"
+
+[bootstrap.packages]
+"apt:docker-ce" = "latest"
+"apt:docker-ce-cli" = "latest"
+"apt:containerd.io" = "latest"
+"apt:docker-buildx-plugin" = "latest"
+"apt:docker-compose-plugin" = "latest"
+# Из Recommends docker-ce (ставим без Recommends) берём только apparmor: без apparmor_parser профиль
+# docker-default не грузится и контейнеры идут без AppArmor. Остальное не нужно или уже есть:
+# ca-certificates, git, procps, xz-utils — есть; pigz — только ускоряет распаковку;
+# docker-ce-rootless-extras — для rootless-режима, его не используем.
+"apt:apparmor" = "latest"
+
+# Группа docker = root без пароля (docker run -v /:/host). Даём только своему пользователю.
+# Группу заводим сами (accounts идут до пакетов): тогда пользователя можно добавить в неё в том же
+# первом прогоне; postinst docker-ce существующую группу не трогает. Пользователь — в слое машины:
+# zsh/mise.vivobook.toml (запись [bootstrap.users.<имя>] должна быть одна — mise не сливает их поля).
+# Новая группа действует со следующего входа в сессию.
+[bootstrap.groups.docker]
+system = true
+
+# daemon.json — до установки пакета, чтобы dockerd с первого старта поднял docker0 в нужной подсети.
+[bootstrap.directories."/etc/docker"]
+mode = "0755"
+phase = "pre-packages"
+
+[bootstrap.files."/etc/docker/daemon.json"]
+content = """
+{
+  "default-address-pools": [
+    { "base": "172.17.0.0/16", "size": 24 }
+  ]
+}
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"
+notify = ["docker"]
+
+# postinst сам включает и запускает docker. Правка daemon.json → перезапуск, но только когда нет
+# работающих контейнеров (иначе отложить до следующего bootstrap). Пул адресов действует для новых
+# сетей; уже созданные сети Docker не перекраивает.
+[bootstrap.services.docker]
+state = "running"
+enabled = true
+on_change = "restart"
+restart_when = { run = 'n=$(sudo -n docker ps -q) && [ -z "$n" ]', timeout = "2m", on_timeout = "skip" }

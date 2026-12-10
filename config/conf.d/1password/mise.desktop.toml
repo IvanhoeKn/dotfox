@@ -1,0 +1,85 @@
+# 1Password — приложение и CLI `op` из официального APT 1Password (docs/plan.md, раздел 6).
+# Только APT/.deb: SSH-агент, разблокировка системным паролем и связь приложения с расширением
+# браузера во Flatpak/Snap не работают (support.1password.com/install-linux, «Snap Store and Flathub»).
+#
+# Источник — support.1password.com/install-linux → «Debian or Ubuntu» (проверено 2026-12-10):
+#   репо  https://downloads.1password.com/linux/debian/amd64 stable main (только amd64)
+#   ключ  https://downloads.1password.com/linux/keys/1password.asc — копия рядом, 1password.asc
+#         3FEF 9748 469A DBE1 5DA7 CA80 AC2D 6274 2012 EA22 (отпечаток напечатан в доке)
+#         «Code signing for 1Password <codesign@1password.com>», RSA 4096, 2017-05-18, до 2032-05-16.
+#         Подпись InRelease репо им проверена (gpgv, 2026-12-10).
+#   debsig: политика https://downloads.1password.com/linux/debian/debsig/1password.pol
+#         → /etc/debsig/policies/AC2D62742012EA22/1password.pol, ключ (тот же, gpg --dearmor)
+#         → /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg.
+#
+# Почему НЕ [bootstrap.apt.sources]: postinst пакета 1password (проверено по 8.12.48) при КАЖДОЙ
+# установке и обновлении сам пишет /etc/apt/sources.list.d/1password.sources
+# (Signed-By: /usr/share/keyrings/1password-archive-keyring.gpg), ключ и обе debsig-части.
+# Рядом с mise-1password.sources (у mise ключ лежит прямо в Signed-By) apt ломается целиком:
+# «E: Conflicting values set for option Signed-By regarding source …» (воспроизведено, apt 3.0.4).
+# Поэтому кладём РОВНО то, что пишет postinst, байт в байт: текстовые файлы — здесь, бинарные
+# ключи — хуком apt-keyring.sh (mise пишет только UTF-8). Пакет и mise друг друга не перетирают.
+# Если 1Password поменяет текст в своём postinst — `make check` покажет здесь `update`: сверить
+# с `dpkg-deb -e` нового .deb и поправить.
+#
+# debsig в Debian по умолчанию выключен (/etc/dpkg/dpkg.cfg: no-debsig), политика нужна, только если
+# включить проверку подписей .deb; кладём её, чтобы машина совпадала с официальной инструкцией.
+
+[bootstrap.files."/etc/apt/sources.list.d/1password.sources"]
+content = """# This file is automatically added and configured by the 1Password package. Modifications may be overwritten.
+Types: deb
+URIs: https://downloads.1password.com/linux/debian/amd64
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/1password-archive-keyring.gpg
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"
+
+[bootstrap.directories."/etc/debsig/policies/AC2D62742012EA22"]
+mode = "0755"
+phase = "pre-packages"
+
+# Копия официального 1password.pol (sha256 c0c14880…a19c39 на 2026-12-10).
+[bootstrap.files."/etc/debsig/policies/AC2D62742012EA22/1password.pol"]
+content = """<?xml version="1.0"?>
+<!DOCTYPE Policy SYSTEM "https://www.debian.org/debsig/1.0/policy.dtd">
+<Policy xmlns="https://www.debian.org/debsig/1.0/">
+    <Origin Name="1Password" id="AC2D62742012EA22" Description="Password manager and secure wallet"/>
+    <Selection>
+        <Required Type="origin" File="debsig.gpg" id="AC2D62742012EA22"/>
+    </Selection>
+    <Verification MinOptional="0">
+        <Required Type="origin" File="debsig.gpg" id="AC2D62742012EA22"/>
+    </Verification>
+</Policy>
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+phase = "pre-packages"
+
+# Бинарные ключи: /usr/share/keyrings/1password-archive-keyring.gpg и debsig.gpg из 1password.asc
+# (с проверкой отпечатка). Идёт после файлов pre-packages и до установки пакетов.
+[bootstrap.hooks.pre-packages]
+description = "1password: ключ APT-репо и debsig из 1password.asc (отпечаток сверяется)"
+run = 'sh "$HOME/.config/mise/conf.d/1password/apt-keyring.sh"'
+
+[bootstrap.packages]
+"apt:1password" = "latest"
+# CLI `op`: для `make secrets` и агентов. Связь с приложением (разблокировка системным паролем) —
+# в приложении: Settings → Developer → «Integrate with 1Password CLI».
+"apt:1password-cli" = "latest"
+# Recommends 1password (libappindicator3-1): в trixie его даёт libayatana-appindicator3-1 — значок в трее.
+"apt:libayatana-appindicator3-1" = "latest"
+
+# Системная разблокировка спрашивает пароль через polkit — агент polkit есть в Noctalia.
+#
+# Quick Access — бинд в niri (глобальных хоткеев у 1Password на Wayland нет). Предложение, в
+# niri/config.kdl пока НЕ добавлено:
+#   Mod+Shift+Space hotkey-overlay-title="1Password: Quick Access" { spawn "1password" "--quick-access"; }
+# Mod+Shift+Space сейчас свободен (в config.kdl только закомментированная строка). Стандартный
+# хоткей 1Password Ctrl+Shift+Space брать не стоит: в IntelliJ это Smart Type Completion.

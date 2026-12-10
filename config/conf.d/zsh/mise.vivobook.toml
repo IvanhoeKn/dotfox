@@ -1,4 +1,8 @@
 # Vivobook (segfault): пользователь loom, login shell — zsh (usermod через sudo, без пароля).
+# Запись о пользователе одна на машину: при совпадении имени mise берёт самую частную запись целиком,
+# поля из разных файлов не сливает. Поэтому доп. группы loom — тоже здесь:
+#   docker — группа из docker/mise.desktop.toml (там же — почему это доступ уровня root).
 [bootstrap.users.loom]
 group = "loom"
 shell = "/usr/bin/zsh"
+groups = ["docker"]

@@ -309,7 +309,7 @@ fingerprint = "20CA 3E58 04CA 7500 9B36 71A4 2847 7848 3BC8 6115"   # ключ �
 
 | Приложение | Откуда |
 |---|---|
-| Telegram | Flatpak `org.telegram.desktop` (пакет Debian отстаёт) |
+| Telegram | официальный архив с telegram.org в `~/.local/opt/Telegram`, дальше обновляется сам (в Debian 13 только 5.7.2 в backports; Flatpak не используем) — `config/conf.d/telegram/` |
 | Claude Desktop | официальный APT Anthropic (Linux beta), отпечаток ключа `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`; глобальную горячую клавишу вешаем в niri |
 | Hermes Desktop | `install.sh` + `hermes desktop`, подключается к Hermes на сервере (Settings → Gateways) |
 | 1Password | официальный APT (см. раздел 6) |
@@ -446,7 +446,7 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
 | | Firefox | LibreWolf |
 |---|---|---|
 | Роль | каждый день | приватность, «резать всё», подмена часового пояса |
-| Откуда | APT Mozilla (`packages.mozilla.org`), **не Flatpak**, иначе не работает интеграция с 1Password | `repo.librewolf.net` через `extrepo`, отпечаток ключа `662E3CDD6FE329002D0CA5BB40339DD82B12EF16` |
+| Откуда | APT Mozilla (`packages.mozilla.org`), **не Flatpak**, иначе не работает интеграция с 1Password | `repo.librewolf.net` (тот же репо, что даёт `extrepo`, но прописан напрямую `[bootstrap.apt.sources]` с отпечатком, без пакета extrepo), отпечаток ключа `662E3CDD6FE329002D0CA5BB40339DD82B12EF16` |
 | Профили | раздельные | раздельные |
 
 - В LibreWolf `resistFingerprinting` по умолчанию **всегда отдаёт UTC**.
@@ -470,6 +470,10 @@ conf.d/niri/     mise.nvidia.toml       # только «niri на NVIDIA»:
   `/usr/share/keyrings/1password-archive-keyring.gpg`;
 - репозиторий `https://downloads.1password.com/linux/debian/amd64 stable main`;
 - политика debsig: `/etc/debsig/policies/AC2D62742012EA22/1password.pol`.
+
+Пакет `1password` в postinst сам переписывает `/etc/apt/sources.list.d/1password.sources` при каждом
+обновлении, поэтому модуль `config/conf.d/1password/` кладёт ровно эти файлы (байт в байт), а не
+`[bootstrap.apt.sources]`: два источника с разным `Signed-By` ломают `apt update` целиком.
 
 SSH-агент, CLI и системная разблокировка работают **только при установке из APT**, не из
 Flatpak или Snap. Quick Access вешаем на бинд niri (`1password --quick-access`): глобальных

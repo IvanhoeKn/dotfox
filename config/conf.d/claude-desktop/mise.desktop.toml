@@ -1,0 +1,46 @@
+# Claude Desktop — официальный APT Anthropic, Linux beta (docs/plan.md, раздел 3 «Приложения на ноутбуке»).
+# Источник — code.claude.com/docs/en/desktop-linux → Install (то же в
+# support.claude.com/en/articles/10065433-install-claude-desktop), проверено 2026-12-10:
+#   репо  https://downloads.claude.ai/claude-desktop/apt/stable stable main (amd64, arm64)
+#   ключ  https://downloads.claude.ai/claude-desktop/key.asc
+#         31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE (отпечаток напечатан в доке)
+#         «Anthropic Claude Code Release Signing <security@anthropic.com>», RSA 4096, 2026-03-30, без срока.
+#         У репо нет InRelease (404), только Release + Release.gpg — apt берёт их сам; подпись
+#         проверена этим ключом (sqv, 2026-12-10).
+#
+# postinst пакета сам прописывает репо в /etc/apt/sources.list.d/claude-desktop.list, но только если
+# его нет в других источниках: наш mise-claude-desktop.sources он находит и свой файл не пишет
+# (а прежний свой удаляет) — проверено на postinst 18.57950.1. Поэтому обычный [bootstrap.apt.sources],
+# /etc/default/claude-desktop (CLAUDE_DESKTOP_ADD_REPO) не нужен. Ключ postinst всё равно кладёт в
+# /usr/share/keyrings/claude-desktop-archive-keyring.asc — безвредно, на него никто не ссылается.
+[bootstrap.apt.sources.claude-desktop]
+uris = "https://downloads.claude.ai/claude-desktop/apt/stable"
+suites = "stable"
+components = "main"
+architectures = "amd64"
+key = "https://downloads.claude.ai/claude-desktop/key.asc"
+fingerprint = "31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE"
+
+[bootstrap.packages]
+"apt:claude-desktop" = "latest"   # ~715 МБ на диске
+# В Depends есть «kde-cli-tools | kde-runtime | trash-cli | libglib2.0-bin | gvfs»: если ничего из
+# этого нет, apt берёт первое — kde-cli-tools с библиотеками KDE (симуляция: +44 пакета).
+# libglib2.0-bin (gio, корзина) — самый лёгкий вариант. Портал xdg-desktop-portal-gtk ставит niri/.
+"apt:libglib2.0-bin" = "latest"
+# Recommends (apt у нас без них) — нужное перечисляем явно:
+"apt:libayatana-appindicator3-1" = "latest"   # значок в трее
+"apt:libasound2t64" = "latest"                # звук (голосовой ввод)
+"apt:bubblewrap" = "latest"                   # песочница Claude Code (bwrap + socat)
+"apt:socat" = "latest"
+"apt:openssh-client" = "latest"               # SSH-сессии Claude Code
+"apt:ca-certificates" = "latest"
+
+# НЕ ставим (Recommends):
+#   gnome-keyring | plasma-workspace — хранилище секретов (Secret Service). Без него Claude Desktop не
+#     сохраняет вход и просит войти при каждом запуске. GNOME-компоненты у нас не ставим (docs/plan.md) —
+#     ❓ чем закрыть Secret Service (gnome-keyring / KeePassXC / oo7), решает Сёма.
+#   qemu-system-x86 ovmf virtiofsd — Cowork (задачи в ВМ под QEMU/KVM). Тяжело; нужен ещё пользователь
+#     в группе kvm (`[bootstrap.users]` в слое машины). Включать, только если Cowork понадобится.
+#
+# Quick Entry (глобальный хоткей) на Wayland работает только через портал GlobalShortcuts — его у нас
+# нет, хоткей — биндом niri (отдельная задача, docs/plan.md раздел 3).
