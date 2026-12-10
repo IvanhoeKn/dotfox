@@ -481,14 +481,24 @@ def _api_get(api, path, timeout=3):
         return json.load(r)
 
 
+_RECHECK = {"at": 0.0}
+
+
 def mihomo_facts(api):
-    """None — mihomo не отвечает. Выходы — провайдер vpn (из Битвардена), «живой» — по его проверке задержки."""
+    """None — mihomo не отвечает. Выходы — провайдер vpn (из Битвардена), «живой» — по его проверке задержки.
+    Одна неудачная проверка — не приговор (первая после старта mihomo идёт до рукопожатия WireGuard, следующая —
+    только через минуты): если живых нет, сразу перепроверяем сами (не чаще раза в PROBE_EVERY) и верим повтору."""
     if api is None:
         return None
     try:
         default = _api_get(api, "/proxies/Default").get("now", "")
         vpn = _api_get(api, "/proxies/VPN")
         prov = _api_get(api, "/providers/proxies/vpn")
+        dead = prov.get("proxies") and not any(p.get("alive") for p in prov["proxies"])
+        if dead and time.monotonic() - _RECHECK["at"] >= PROBE_EVERY:
+            _RECHECK["at"] = time.monotonic()
+            mihomo_healthcheck(api)
+            prov = _api_get(api, "/providers/proxies/vpn")
     except (OSError, ValueError):
         return None
     exits = []
