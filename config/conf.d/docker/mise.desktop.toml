@@ -15,10 +15,10 @@
 #
 # ── Docker и VPN-стек (mihomo TUN + kill switch netguard), разбор от 2026-12-10 ──────────────────────
 # • Трафик контейнеров наружу идёт через mihomo. Он не «исходящий» хоста, а транзитный (docker0 →
-#   forward → Wi-Fi), но auto-redirect mihomo ловит его в prerouting: TCP — redirect в mihomo, UDP/ICMP —
-#   меткой в TUN (исходники sing-tun v0.4.29: redirect_nftables.go). sing-box прямо пишет, что
-#   auto_redirect «avoids conflicts between TUN and Docker bridge networks». PROCESS-NAME-правила для
-#   контейнеров не работают (процесса на хосте нет) — только домены/IP.
+#   forward → Wi-Fi), но правила маршрутизации mihomo (auto-route, «not iif lo → таблица TUN») отправляют его
+#   в TUN. auto-redirect выключен (UDP с ним не доходил до TUN, см. mihomo/config.yaml); DNS и https из
+#   контейнера проверены без него 2026-12-10. PROCESS-NAME-правила для контейнеров не работают (процесса на
+#   хосте нет) — только домены/IP.
 # • Подсети Docker обязаны лежать в 172.16.0.0/12: этот диапазон исключён из TUN (route-exclude-address
 #   в mihomo/config.yaml) и разрешён kill switch'ом (set lan4). Иначе хост → контейнер ушёл бы в TUN,
 #   а опубликованные порты (DNAT в 172.17.x) перехватывались бы mihomo. Поэтому daemon.json пишет

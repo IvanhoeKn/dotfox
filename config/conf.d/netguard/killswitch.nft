@@ -16,7 +16,7 @@
 # DNS (:53, :853) наружу — только от mihomo, даже в локалку: иначе запросы утекли бы к DNS роутера.
 # Цепочка forward — то же для транзита (контейнеры Docker): упал mihomo — контейнеры не выходят напрямую.
 #
-# Своя таблица inet netguard: правила mihomo (auto-redirect), NetBird и Docker не трогаем.
+# Своя таблица inet netguard: правила mihomo, NetBird и Docker не трогаем.
 # Снять руками: sudo systemctl stop netguard-killswitch (или sudo nft delete table inet netguard)
 
 # пересоздать таблицу атомарно (повторная загрузка не дублирует правила)
@@ -60,7 +60,7 @@ table inet netguard {
 		type filter hook output priority filter; policy drop;
 
 		oif "lo" accept
-		# auto-redirect mihomo (TUN) делает redirect на 127.0.0.1:порт в nat output — до этой цепочки
+		# (с auto-redirect mihomo делал redirect на 127.0.0.1:порт в nat output — сейчас выключен, правило оставлено)
 		# пакет доходит уже с daddr 127.0.0.1, но со старым oif (Wi-Fi). Без этого режется всё (2026-12-10).
 		ip daddr 127.0.0.0/8 accept
 		ip6 daddr ::1 accept
@@ -87,8 +87,8 @@ table inet netguard {
 		jump blocked
 	}
 
-	# Транзит (контейнеры Docker). TCP контейнеров mihomo забирает в prerouting (redirect — это уже input),
-	# UDP/ICMP уходят в TUN (Meta). Цепочка Docker (ip filter FORWARD) — отдельная, пакет проходит обе.
+	# Транзит (контейнеры Docker): правила маршрутизации mihomo отправляют его в TUN (Meta), сюда доходит то, что
+	# мимо — локалка, пул Docker. Цепочка Docker (ip filter FORWARD) — отдельная, пакет проходит обе.
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 
@@ -107,15 +107,6 @@ table inet netguard {
 		ip6 daddr @const6 accept
 
 		jump blocked
-	}
-
-	# NetBird на ядре (рабочий) метит свои пакеты 0x1BD00 и ждёт, что они пойдут прямо в Wi-Fi: прямые связи с
-	# пирами (ICE, STUN) через mihomo ломаются — mihomo подменяет адрес и порт, и остаётся только relay.
-	# Ставим соединению отметку «мимо TUN» mihomo (tun.auto-redirect-output-mark): его цепочки такие пропускают.
-	# Наружу их выпускает правило по метке NetBird в output выше. TCP (управление, signal) mihomo и так берёт сам.
-	chain netbird_direct {
-		type route hook output priority mangle - 1; policy accept;
-		meta mark & 0xffffff00 == 0x0001bd00 ct mark set {{ vars.mihomo_output_mark }}
 	}
 
 	chain blocked {

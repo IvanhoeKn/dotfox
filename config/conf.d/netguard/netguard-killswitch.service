@@ -28,6 +28,13 @@ ExecStartPost=-/usr/local/sbin/netguard sync
 ExecReload=/usr/sbin/nft -f /etc/netguard/killswitch.nft
 ExecReload=-/usr/local/sbin/netguard sync
 ExecStop=-/usr/sbin/nft delete table inet netguard
+# NetBird на ядре (рабочий) метит свои пакеты 0x1BD00 и ждёт, что они пойдут прямо в Wi-Fi; правила mihomo
+# (приоритет 9000+) забрали бы их в TUN — mihomo подменяет адрес и порт, и прямые связи с пирами не строятся
+# (остаётся только relay). Это правило раньше: помеченное NetBird — по обычной таблице. Kill switch выпускает
+# такие пакеты по той же метке.
+ExecStartPost=-/usr/sbin/ip rule del priority 8990
+ExecStartPost=/usr/sbin/ip rule add priority 8990 fwmark 0x1bd00/0xffffff00 lookup main
+ExecStop=-/usr/sbin/ip rule del priority 8990
 
 [Install]
 WantedBy=multi-user.target

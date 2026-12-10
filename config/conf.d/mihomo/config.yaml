@@ -88,10 +88,11 @@ tun:
   enable: true
   device: Meta
   auto-route: true
-  auto-redirect: true            # nftables, Linux
-  # отметка соединений «мимо TUN» (как у умолчания mihomo); ей же kill switch выпускает NetBird напрямую —
-  # одно значение: vars.mihomo_output_mark в mihomo/mise.vpn.toml
-  auto-redirect-output-mark: {{ vars.mihomo_output_mark }}
+  # auto-redirect выключен: с ним UDP программ (NTP, QUIC, звонки) попадал в TUN только пересчётом маршрута по
+  # метке в nftables, а на этом ядре пересчёт не срабатывал — пакеты шли в Wi-Fi и их резал kill switch
+  # (проверено 2026-12-10: UDP с меткой сразу уходит в TUN, а метка, поставленная цепочкой, — нет). Без него
+  # mihomo ставит обычные правила маршрутизации: весь трафик, TCP и UDP, и транзит Docker — в TUN.
+  auto-redirect: false
   auto-detect-interface: true    # свои исходящие mihomo привязывает к реальному интерфейсу
   strict-route: true             # чего TUN не умеет — недоступно, а не мимо (защита от утечек)
   dns-hijack:
