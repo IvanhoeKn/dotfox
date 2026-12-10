@@ -1,0 +1,346 @@
+diff --git a/meson.build b/meson.build
+index f2f0893..ed4ee8b 100644
+--- a/meson.build
++++ b/meson.build
+@@ -649,6 +649,7 @@ _noctalia_sources = files(
+   'src/shell/lockscreen/lockscreen_session_actions.cpp',
+   'src/shell/lockscreen/lock_surface.cpp',
+   'src/shell/lockscreen/lockscreen_transition_cover.cpp',
++  'src/shell/lockscreen/wake_key_guard.cpp',
+   'src/shell/notification/notification_toast.cpp',
+   'src/shell/osd/audio_osd.cpp',
+   'src/shell/osd/media_osd.cpp',
+@@ -1313,6 +1314,7 @@ if build_tests
+     'launcher_category_state',
+     'location_service',
+     'lockscreen_session_actions',
++    'lockscreen_wake_key_guard',
+     'math_provider',
+     'monitor_selector',
+     'network_display',
+diff --git a/src/shell/lockscreen/lock_screen.cpp b/src/shell/lockscreen/lock_screen.cpp
+index b7703d9..63c6a29 100644
+--- a/src/shell/lockscreen/lock_screen.cpp
++++ b/src/shell/lockscreen/lock_screen.cpp
+@@ -476,6 +476,10 @@ void LockScreen::onPointerEvent(const PointerEvent& event) {
+     return;
+   }
+ 
++  if (event.type == PointerEvent::Type::Button && event.pressed) {
++    m_wakeKeyGuard.notePointerButton();
++  }
++
+   if (event.type == PointerEvent::Type::Enter && event.surface != nullptr) {
+     m_pointerSurface = event.surface;
+     m_pointerEnterX = event.sx;
+@@ -520,7 +524,10 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
+   if (!m_locked) {
+     return;
+   }
++  const WakeKeyGuard::Key guardKey{.key = event.key, .pressed = event.pressed, .repeat = event.repeat};
++  const bool outputsOff = m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition();
+   if (!event.pressed) {
++    (void)m_wakeKeyGuard.shouldSwallow(guardKey, outputsOff, bootTimeMillis());
+     return;
+   }
+ 
+@@ -529,6 +536,12 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
+     return;
+   }
+ 
++  // The screen was dark: the key that woke it only wakes it, the next one types.
++  if (m_wakeKeyGuard.shouldSwallow(guardKey, outputsOff, bootTimeMillis())) {
++    kLog.debug("lock screen: ignoring the key that woke the outputs");
++    return;
++  }
++
+   LockSurface* targetSurface = nullptr;
+   if (m_pointerSurface != nullptr) {
+     for (auto& instance : m_instances) {
+@@ -604,7 +617,23 @@ bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers) {
+   return true;
+ }
+ 
+-void LockScreen::markOutputsWoke() { m_wokeAtMillis = bootTimeMillis(); }
++void LockScreen::markOutputsWoke() {
++  m_wokeAtMillis = bootTimeMillis();
++  m_wakeKeyGuard.noteWoke(m_wokeAtMillis);
++}
++
++void LockScreen::armWakeKeyGuard() {
++  if (!isActive()) {
++    return;
++  }
++  m_wakeKeyGuard.arm();
++  if (!m_password.empty()) {
++    clearSensitiveString(m_password);
++    m_status.clear();
++    m_statusIsError = false;
++    updatePromptOnSurfaces();
++  }
++}
+ 
+ bool LockScreen::isActive() const noexcept { return m_lockPending || m_locked; }
+ 
+@@ -649,6 +678,7 @@ bool LockScreen::isReadyForSleep() const { return m_locked && !m_unlocking && al
+ 
+ void LockScreen::prepareForSleep() {
+   resetGracePeriod();
++  armWakeKeyGuard();
+   if (isReadyForSleep()) {
+     handleSleepReady();
+   } else if (m_locked) {
+@@ -683,6 +713,7 @@ void LockScreen::onOutputPowerChanged() {
+   }
+   if (isActive() || m_lockStarting || m_lockDeferred) {
+     suppressEntryTransition();
++    armWakeKeyGuard();
+   } else if (m_configService == nullptr || !m_configService->config().lockscreen.blurredDesktop) {
+     invalidateDesktopCaptures();
+   }
+@@ -709,6 +740,7 @@ void LockScreen::prepareForOutputPowerOff(std::function<void(bool)> done) {
+   }
+   m_pendingOutputPowerOff = std::move(done);
+   suppressEntryTransition();
++  armWakeKeyGuard();
+   armOutputPowerOffTimeout();
+   flushPendingOutputPowerOff();
+ }
+@@ -1367,6 +1399,7 @@ void LockScreen::resetLockState() {
+   m_activeTransition.reset();
+   invalidateDesktopCaptures();
+   resetGracePeriod();
++  m_wakeKeyGuard.disarm();
+   if (m_lock == nullptr) {
+     m_lockPending = false;
+     m_locked = false;
+diff --git a/src/shell/lockscreen/lock_screen.h b/src/shell/lockscreen/lock_screen.h
+index 2dca488..f79606b 100644
+--- a/src/shell/lockscreen/lock_screen.h
++++ b/src/shell/lockscreen/lock_screen.h
+@@ -3,6 +3,7 @@
+ #include "auth/pam_authenticator.h"
+ #include "capture/screencopy_capture.h"
+ #include "core/timer_manager.h"
++#include "shell/lockscreen/wake_key_guard.h"
+ #include "shell/render/lockscreen_transition_types.h"
+ 
+ #include <cstdint>
+@@ -102,6 +103,8 @@ public:
+   /// Revokes the grace window: in-flight grace unlock stops working, and arming is
+   /// cleared for a lock already pending or engaged (sleep transitions call this).
+   void resetGracePeriod();
++  // Outputs are going dark while locked: drop the half-typed password and arm the wake-key guard.
++  void armWakeKeyGuard();
+ 
+   static void handleLocked(void* data, ext_session_lock_v1* lock);
+   static void handleFinished(void* data, ext_session_lock_v1* lock);
+@@ -211,6 +214,8 @@ private:
+   bool m_graceAllowed = false;
+   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
+   std::int64_t m_wokeAtMillis = 0;
++  // The key that turns dark outputs back on only wakes them; it is not typed into the password.
++  WakeKeyGuard m_wakeKeyGuard;
+   double m_pointerEnterX = 0.0;
+   double m_pointerEnterY = 0.0;
+   Timer m_unlockTransitionTimer;
+diff --git a/src/shell/lockscreen/wake_key_guard.cpp b/src/shell/lockscreen/wake_key_guard.cpp
+new file mode 100644
+index 0000000..a3cc931
+--- /dev/null
++++ b/src/shell/lockscreen/wake_key_guard.cpp
+@@ -0,0 +1,40 @@
++#include "shell/lockscreen/wake_key_guard.h"
++
++void WakeKeyGuard::arm() noexcept {
++  m_armed = true;
++  m_wokeAtMillis = 0;
++}
++
++void WakeKeyGuard::disarm() noexcept {
++  m_armed = false;
++  m_wokeAtMillis = 0;
++  m_swallowedKey = 0;
++}
++
++void WakeKeyGuard::noteWoke(std::int64_t nowMs) noexcept {
++  if (m_armed) {
++    m_wokeAtMillis = nowMs;
++  }
++}
++
++void WakeKeyGuard::notePointerButton() noexcept { m_armed = false; }
++
++bool WakeKeyGuard::shouldSwallow(const Key& event, bool outputsOff, std::int64_t nowMs) noexcept {
++  if (m_swallowedKey != 0 && event.key == m_swallowedKey) {
++    if (!event.pressed) {
++      m_swallowedKey = 0;
++    }
++    return true;
++  }
++  if (!event.pressed || !m_armed) {
++    return false;
++  }
++
++  m_armed = false;
++  const bool justWoke = m_wokeAtMillis > 0 && nowMs - m_wokeAtMillis <= kWakeWindowMillis;
++  if (outputsOff || justWoke) {
++    m_swallowedKey = event.key;
++    return true;
++  }
++  return false;
++}
+diff --git a/src/shell/lockscreen/wake_key_guard.h b/src/shell/lockscreen/wake_key_guard.h
+new file mode 100644
+index 0000000..0c153d6
+--- /dev/null
++++ b/src/shell/lockscreen/wake_key_guard.h
+@@ -0,0 +1,45 @@
++#pragma once
++
++#include <cstdint>
++
++// Decides whether a key that reaches the lock screen right after its outputs were dark is only a
++// wake key. While the outputs are off the person cannot see the password field, so the key that
++// turns the screen back on must not be typed into it (a stray character turns the next Enter into a
++// failed attempt that counts towards pam_faillock). The next key types normally — no extra press,
++// no curtain.
++//
++// Only a key that certainly woke the outputs is swallowed: the guard is armed when the outputs go
++// dark, fires once, and needs either "outputs still reported off" or a wake that happened at most
++// kWakeWindowMillis ago. A stale flag therefore never eats the first character of a password typed
++// on a lit screen. Client-side repeats of the swallowed key are dropped until that key is released.
++class WakeKeyGuard {
++public:
++  // niri sends ext-idle-notify "resumed" and powers the outputs on right before delivering the key
++  // that caused it, so the key lands within a few milliseconds of the wake.
++  static constexpr std::int64_t kWakeWindowMillis = 500;
++
++  struct Key {
++    std::uint32_t key = 0; // raw Linux keycode
++    bool pressed = false;
++    bool repeat = false;
++  };
++
++  // Outputs went dark (or the system is about to sleep) while the session is locked.
++  void arm() noexcept;
++  // Lock ended or the state is no longer meaningful.
++  void disarm() noexcept;
++  // Outputs reported back on / the system resumed, at boot-time milliseconds nowMs.
++  void noteWoke(std::int64_t nowMs) noexcept;
++  // A pointer button woke the screen: there is no key left to swallow.
++  void notePointerButton() noexcept;
++
++  // True when the event must not reach the password field.
++  [[nodiscard]] bool shouldSwallow(const Key& event, bool outputsOff, std::int64_t nowMs) noexcept;
++
++  [[nodiscard]] bool armed() const noexcept { return m_armed; }
++
++private:
++  bool m_armed = false;
++  std::int64_t m_wokeAtMillis = 0;
++  std::uint32_t m_swallowedKey = 0;
++};
+diff --git a/tests/lockscreen_wake_key_guard_test.cpp b/tests/lockscreen_wake_key_guard_test.cpp
+new file mode 100644
+index 0000000..86fe16e
+--- /dev/null
++++ b/tests/lockscreen_wake_key_guard_test.cpp
+@@ -0,0 +1,97 @@
++#include "shell/lockscreen/wake_key_guard.h"
++#include "tests/test_check.h"
++
++namespace {
++
++  constexpr std::uint32_t kKeyA = 30;
++  constexpr std::uint32_t kKeyB = 48;
++
++  WakeKeyGuard::Key press(std::uint32_t key, bool repeat = false) {
++    return WakeKeyGuard::Key{.key = key, .pressed = true, .repeat = repeat};
++  }
++
++  WakeKeyGuard::Key release(std::uint32_t key) { return WakeKeyGuard::Key{.key = key, .pressed = false}; }
++
++} // namespace
++
++int main() {
++  // Not armed: every key reaches the password field.
++  {
++    WakeKeyGuard guard;
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyA), false, 1000));
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyA), true, 1000));
++  }
++
++  // Outputs went dark; a key arrives while they are still reported off: it only wakes.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    TEST_CHECK(guard.shouldSwallow(press(kKeyA), true, 5000));
++    // The next key types normally.
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyB), false, 5100));
++  }
++
++  // niri order: "resumed" (outputs back on) first, then the waking key in the same batch.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    guard.noteWoke(10'000);
++    TEST_CHECK(guard.shouldSwallow(press(kKeyA), false, 10'005));
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyB), false, 10'300));
++  }
++
++  // Woken long ago by something else (mouse motion): the first key afterwards is typed.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    guard.noteWoke(10'000);
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyA), false, 10'000 + WakeKeyGuard::kWakeWindowMillis + 1));
++  }
++
++  // A pointer click woke the screen: nothing left to swallow.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    guard.noteWoke(10'000);
++    guard.notePointerButton();
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyA), false, 10'010));
++  }
++
++  // Auto-repeat of the swallowed key is swallowed too, until it is released.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    TEST_CHECK(guard.shouldSwallow(press(kKeyA), true, 1000));
++    TEST_CHECK(guard.shouldSwallow(press(kKeyA, true), false, 1600));
++    TEST_CHECK(guard.shouldSwallow(press(kKeyA, true), false, 1630));
++    TEST_CHECK(guard.shouldSwallow(release(kKeyA), false, 1700));
++    // Pressed again after release: a normal key.
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyA), false, 1800));
++  }
++
++  // Another key held during the wake repeat window is not affected.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    TEST_CHECK(guard.shouldSwallow(press(kKeyA), true, 1000));
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyB), false, 1050));
++    TEST_CHECK(!guard.shouldSwallow(release(kKeyB), false, 1060));
++  }
++
++  // One-shot: re-arming is needed for the next dark period; disarm cancels.
++  {
++    WakeKeyGuard guard;
++    guard.arm();
++    guard.disarm();
++    TEST_CHECK(!guard.armed());
++    TEST_CHECK(!guard.shouldSwallow(press(kKeyA), true, 1000));
++  }
++
++  // Releases of keys that were never swallowed pass through untouched.
++  {
++    WakeKeyGuard guard;
++    TEST_CHECK(!guard.shouldSwallow(release(kKeyA), false, 1000));
++  }
++
++  return 0;
++}

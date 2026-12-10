@@ -36,6 +36,13 @@ phase = "pre-packages"
 "apt:noctalia" = "latest"
 "apt:sound-theme-freedesktop" = "latest"   # звуки уведомлений (Recommends noctalia)
 
+# Своя сборка поверх пакета из репо: тот же исходный пакет Debian + наши патчи (patches/, зачем — в
+# docs/upstream.md): клавиша, разбудившая погасший экран блокировки, не печатается в пароль. Собирается
+# в Docker (setup.sh → build.sh), ставится как 5.7.0-1+deb13u1+dotfoxN; идемпотентно.
+[bootstrap.hooks.post-packages]
+description = "noctalia: своя сборка (пакет Debian + наши патчи) в Docker → .deb, только если стоит официальная"
+run = 'sh "$HOME/.config/mise/conf.d/noctalia/setup.sh"'
+
 # Свой конфиг — база (симлинк в репо). Правки из настроек Noctalia пишет в
 # ~/.local/state/noctalia/settings.toml (поверх базы, в git не попадает).
 [dotfiles]
