@@ -3,14 +3,15 @@
 # (плагин ifupdown, managed=false) — по донглу идёт SSH, он остаётся запасным путём.
 [bootstrap.packages]
 "apt:network-manager" = "latest"
+# DNS машины — через systemd-resolved: NM и dhcpcd донгла (resolvconf → resolved) отдают ему серверы
+# сетей, а VPN-стек (этап 2) направляет его в mihomo. /etc/resolv.conf → stub 127.0.0.53.
+"apt:systemd-resolved" = "latest"
 
 [bootstrap.files."/etc/NetworkManager/conf.d/10-dotfiles.conf"]
 content = """# dotfiles (config/conf.d/network-manager/mise.desktop.toml)
 [main]
 plugins=ifupdown,keyfile
-# /etc/resolv.conf пока ведёт dhcpcd донгла; NM его не трогает. С переходом на systemd-resolved
-# (VPN-стек, этап 2) — dns=systemd-resolved.
-dns=none
+dns=systemd-resolved
 
 [ifupdown]
 managed=false
@@ -24,3 +25,13 @@ ipv6.route-metric=4000
 owner = "root"
 group = "root"
 mode = "0644"
+notify = ["NetworkManager"]
+
+[bootstrap.services.systemd-resolved]
+state = "running"
+enabled = true
+# Правка conf.d → перезапуск NM (донгл не управляемый — SSH не рвётся; встроенный Wi-Fi переподключится).
+[bootstrap.services.NetworkManager]
+state = "running"
+enabled = true
+on_change = "restart"

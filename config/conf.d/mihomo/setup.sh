@@ -3,7 +3,7 @@
 # Запускается хуком post-packages из mise.vpn.toml при КАЖДОМ `mise bootstrap` → идемпотентен:
 # качает только то, чего нет, и сверяет sha256 с зафиксированным здесь.
 #   1. mihomo — официальный .deb из GitHub-релиза (в Debian и в apt-репо его нет);
-#   2. metacubexd — статика веб-панели в /usr/local/share/metacubexd (mihomo раздаёт её на :9090/ui);
+#   2. metacubexd — статика веб-панели в /usr/local/share/metacubexd (mihomo раздаёт её на :19090/ui);
 #   3. /etc/mihomo/secret.env — пароль API: из 1Password при `make secrets` (MIHOMO_API_SECRET),
 #      иначе один раз случайный, чтобы API никогда не был открыт без пароля;
 #   4. /etc/mihomo/lists/*.txt — личные домены/подсети из lists/*.local.txt (не в git) или пустые заготовки.

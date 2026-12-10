@@ -18,7 +18,7 @@
 set -eu
 
 TIMER=netguard-revert
-API=http://127.0.0.1:9090
+API=http://127.0.0.1:19090
 DNS_DROPIN=/run/systemd/resolved.conf.d/90-netguard-try.conf
 SELF=$(readlink -f "$0")
 

@@ -27,13 +27,13 @@ bind-address: 127.0.0.1
 allow-lan: false         # с других машин не пускаем
 
 # --- управление: API + веб-панель metacubexd ---------------------------------------------------------
-# Панель: http://127.0.0.1:9090/ui/ → бэкенд http://127.0.0.1:9090, пароль — из /etc/mihomo/secret.env.
-external-controller: 127.0.0.1:9090
+# Панель: http://127.0.0.1:19090/ui/ → бэкенд http://127.0.0.1:19090, пароль — из /etc/mihomo/secret.env.
+external-controller: 127.0.0.1:19090   # не 9090: его по умолчанию занимает Prometheus (рабочие Java/Docker-стеки)
 external-ui: /usr/local/share/metacubexd   # статика v1.278.1 по sha256 (setup.sh), сама не обновляется
 # secret: НЕ здесь — CLASH_OVERRIDE_SECRET (см. шапку). Без секрета systemd mihomo не запустит.
 external-controller-cors:
   allow-origins:
-    - http://127.0.0.1:9090                # только сама панель; чужие сайты в браузере — нет
+    - http://127.0.0.1:19090                # только сама панель; чужие сайты в браузере — нет
   allow-private-network: false
 
 profile:
