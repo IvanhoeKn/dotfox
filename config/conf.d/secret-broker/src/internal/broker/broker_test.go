@@ -33,16 +33,27 @@ type fakeBackend struct {
 	vals  map[string]string
 }
 
-func (f *fakeBackend) Name() string { return "Bitwarden" }
+func (f *fakeBackend) Info() backend.Info {
+	return backend.Info{Name: "Test Vault", Icon: "test-vault", Unlock: map[string]string{"ru": "открой Test Vault"}}
+}
 func (f *fakeBackend) Status(context.Context) backend.Status {
-	return backend.Status{Name: "Bitwarden", State: f.state}
+	return backend.Status{State: f.state}
+}
+
+// testvault — драйвер-заглушка для схемы tv:// (в тестах его подменяет fakeBackend): ядро не должно
+// знать ни одного настоящего менеджера.
+func init() {
+	backend.Register("testvault", backend.Driver{Scheme: "tv", Info: backend.Info{Name: "Test Vault"},
+		New: func(info backend.Info, _ func(any) error) (backend.Backend, error) {
+			return &fakeBackend{state: "locked"}, nil
+		}})
 }
 func (f *fakeBackend) Get(_ context.Context, target, field string) (string, error) {
 	if f.state != "unlocked" {
 		return "", backend.ErrLocked
 	}
 	if field == "totp" && f.vals["premium"] == "" {
-		return "", backend.ErrPremium
+		return "", fmt.Errorf("%w: для кода нужен тариф с кодами", backend.ErrFieldUnavailable)
 	}
 	v, ok := f.vals[target+"/"+field]
 	if !ok {
@@ -90,6 +101,14 @@ func (u *fakeUI) last() (id, token string, quiet bool) {
 }
 
 const pol = `
+[backends.testvault]
+
+[backends.selftest]
+name = "Самопроверка"
+icon = "sb-selftest"
+unlock = { ru = "открой самопроверку", en = "open the self-test" }
+%SELFTEST%
+
 [defaults]
 action = "ask"
 grant_ttl = "15m"
@@ -117,18 +136,21 @@ allow_stdout = true
 
 const items = `
 [items.mihomo-api]
-ref = "bw://mihomo-api"
+ref = "tv://mihomo-api"
 fields = ["password"]
 
 [items.keycloak-corp]
-ref = "bw://keycloak-corp"
+ref = "tv://keycloak-corp"
 fields = ["username", "password", "totp"]
 
 [items.bank]
-ref = "bw://bank"
+ref = "tv://bank"
 labels = ["never-agents"]
 
 [items.sb-selftest]
+ref = "selftest://"
+
+[items.sb-selftest-ask]
 ref = "selftest://"
 `
 
@@ -153,7 +175,11 @@ func setup(t *testing.T, timeout string, lockedWait ...string) *env {
 	if len(lockedWait) > 0 {
 		lw = lockedWait[0]
 	}
-	p := strings.NewReplacer("%EXE%", parent, "%TIMEOUT%", timeout, "%LOCKED%", lw).Replace(pol)
+	st := ""
+	if len(lockedWait) > 1 {
+		st = lockedWait[1] // дополнительные ключи [backends.selftest]
+	}
+	p := strings.NewReplacer("%EXE%", parent, "%TIMEOUT%", timeout, "%LOCKED%", lw, "%SELFTEST%", st).Replace(pol)
 	os.WriteFile(filepath.Join(dir, "policy.toml"), []byte(p), 0o600)
 	os.WriteFile(filepath.Join(dir, "items.toml"), []byte(items), 0o600)
 	lg, err := audit.Open(filepath.Join(dir, "state", "audit.jsonl"))
@@ -169,7 +195,7 @@ func setup(t *testing.T, timeout string, lockedWait ...string) *env {
 	e.focused.Store(true)
 	s := &Server{
 		CfgDir: dir, Home: "/home/x", ProcRoot: "/proc", SelfExe: exe, Audit: lg, UI: ui,
-		Backends: map[string]backend.Backend{"bw": bw, "selftest": backend.Selftest{}},
+		Backends: map[string]backend.Backend{"tv": bw}, // selftest — из policy.toml, как на машине
 		Tick:     10 * time.Millisecond,
 		Locked:   e.locked.Load,
 		Focused:  func(*policy.Config, []peer.Process) bool { return e.focused.Load() },
@@ -368,12 +394,61 @@ func TestShellJoin(t *testing.T) {
 	}
 }
 
+// Имя, значок и «как открыть» приходят от бэкенда записи — в окно, в sb status, в ошибку «сейф закрыт» и
+// в уведомление. Проверяем на selftest: если бы где-то было зашито имя менеджера, тест бы это показал.
+func TestBackendInfoIsGeneric(t *testing.T) {
+	e := setup(t, "1s")
+	var mu sync.Mutex
+	var expired []Summary
+	e.srv.Expired = func(_ *policy.Config, s Summary) { mu.Lock(); expired = append(expired, s); mu.Unlock() }
+	got := make(chan Summary, 1)
+	e.ui.answer = func(id, token string) {
+		var s Summary
+		json.Unmarshal(e.srv.approver(e.cfg, proto.Request{Op: proto.OpShow, ID: id}).Summary, &s)
+		got <- s
+	}
+	if r := e.get(t, "env", "sb://sb-selftest-ask/password"); r.Error != "timeout" {
+		t.Fatalf("want timeout: %+v", r)
+	}
+	s := <-got
+	if len(s.Items) != 1 || s.Items[0].Backend != "Самопроверка" || s.Items[0].BackendIcon != "sb-selftest" {
+		t.Fatalf("window summary: %+v", s.Items)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	if len(expired) != 1 || expired[0].Items[0].BackendIcon != "sb-selftest" {
+		t.Fatalf("notification summary: %+v", expired)
+	}
+	mu.Unlock()
+	var st statusInfo
+	json.Unmarshal(e.srv.status(e.cfg).Status, &st)
+	found := false
+	for _, b := range st.Backends {
+		found = found || (b.Name == "Самопроверка" && b.Icon == "sb-selftest" && b.State == "ok")
+	}
+	if !found {
+		t.Fatalf("sb status: %+v", st.Backends)
+	}
+
+	// тот же selftest «закрыт» — ошибка несёт его имя и подсказку из policy.toml, окна нет
+	lk := setup(t, "60s", "30m", "locked = true")
+	r := lk.get(t, "env", "sb://sb-selftest-ask/password")
+	if r.Error != "vault_locked" || r.Backend == nil || r.Backend.Name != "Самопроверка" ||
+		r.Backend.Icon != "sb-selftest" || r.Backend.Unlock["ru"] != "открой самопроверку" {
+		t.Fatalf("locked: %+v %+v", r, r.Backend)
+	}
+	if n, _ := lk.ui.count(); n != 0 {
+		t.Fatal("locked vault must not prompt")
+	}
+}
+
 func TestBackendStates(t *testing.T) {
 	e := setup(t, "60s")
 	e.ui.answer = e.decide(proto.AllowOnce)
-	// TOTP без Premium — понятная ошибка
-	if r := e.get(t, "env", "sb://keycloak-corp/totp"); r.OK || r.Error != "premium_required" {
-		t.Fatalf("premium: %+v", r)
+	// поле, которое менеджер не отдаёт (код без нужного тарифа) — понятная ошибка, причина от драйвера
+	if r := e.get(t, "env", "sb://keycloak-corp/totp"); r.OK || r.Error != "field_unavailable" ||
+		!strings.Contains(r.Message, "тариф") || r.Backend == nil || r.Backend.Name != "Test Vault" {
+		t.Fatalf("field unavailable: %+v", r)
 	}
 	e.bw.vals["premium"] = "yes"
 	if r := e.get(t, "env", "sb://keycloak-corp/totp"); !r.OK || mac(r.Values["sb://keycloak-corp/totp"]) != mac("123456") {

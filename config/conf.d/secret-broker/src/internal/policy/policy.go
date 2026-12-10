@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"dotfox.dev/secret-broker/internal/backend"
 	"dotfox.dev/secret-broker/internal/peer"
 )
 
@@ -42,14 +43,14 @@ func (d *Duration) UnmarshalText(b []byte) error {
 // Item — запись из items.toml.
 type Item struct {
 	Name   string   `toml:"-"`
-	Ref    string   `toml:"ref"`    // bw://<id или точное имя записи>, selftest://
+	Ref    string   `toml:"ref"`    // <схема>://<запись в менеджере>; схему обслуживает драйвер из [backends.*]
 	Fields []string `toml:"fields"` // какие поля можно просить; пусто — любые
 	Labels []string `toml:"labels"`
 	Title  string   `toml:"title"` // как показать в окне; пусто — имя
 	Match  []string `toml:"match"` // подсказки для Quick fill (фаза 2), сейчас только хранятся
 }
 
-// Backend — схема ссылки: "bw", "selftest".
+// Backend — схема ссылки (часть до «://»).
 func (it *Item) Backend() string {
 	s, _, _ := strings.Cut(it.Ref, "://")
 	return s
@@ -120,20 +121,20 @@ type Approver struct {
 	ExpiredCommand []string `toml:"expired_command"`
 }
 
-type BitwardenCfg struct {
-	URL string `toml:"url"` // http://127.0.0.1:8087 или unix:///путь/к/сокету
-}
-
-type Backends struct {
-	Bitwarden BitwardenCfg `toml:"bitwarden"`
-}
-
 type Policy struct {
 	Defaults   Defaults    `toml:"defaults"`
 	Requesters []Requester `toml:"requesters"`
 	Rules      []Rule      `toml:"rules"`
 	Approver   Approver    `toml:"approver"`
-	Backends   Backends    `toml:"backends"`
+	// Backends — [backends.<драйвер>]: какие менеджеры паролей подняты на этой машине. Общие ключи
+	// (scheme, name, icon, unlock) разбирает ядро, остальные — драйвер.
+	Backends map[string]toml.Primitive `toml:"backends"`
+}
+
+// backendCommon — ключи секции бэкенда, общие для всех драйверов.
+type backendCommon struct {
+	Scheme string `toml:"scheme"` // схема ссылок в items.toml; пусто — схема драйвера
+	backend.Info
 }
 
 // Config — всё вместе.
@@ -141,6 +142,8 @@ type Config struct {
 	Policy Policy
 	Items  map[string]*Item
 	Home   string
+	// Backends — поднятые бэкенды по схеме ссылки (схема → экземпляр драйвера).
+	Backends map[string]backend.Backend
 }
 
 // Load читает policy.toml и items.toml из dir. Неизвестные ключи — ошибка (опечатка в политике
@@ -150,6 +153,9 @@ func Load(dir, home string) (*Config, error) {
 	md, err := toml.DecodeFile(filepath.Join(dir, "policy.toml"), &c.Policy)
 	if err != nil {
 		return nil, fmt.Errorf("policy.toml: %w", err)
+	}
+	if err := c.loadBackends(md); err != nil {
+		return nil, err
 	}
 	if u := md.Undecoded(); len(u) > 0 {
 		return nil, fmt.Errorf("policy.toml: неизвестные ключи %v", u)
@@ -167,6 +173,40 @@ func Load(dir, home string) (*Config, error) {
 		c.Items = map[string]*Item{}
 	}
 	return c, c.validate()
+}
+
+// loadBackends поднимает каждый [backends.<драйвер>] через реестр драйверов.
+func (c *Config) loadBackends(md toml.MetaData) error {
+	c.Backends = map[string]backend.Backend{}
+	names := make([]string, 0, len(c.Policy.Backends))
+	for n := range c.Policy.Backends {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		prim := c.Policy.Backends[name]
+		d, ok := backend.Lookup(name)
+		if !ok {
+			return fmt.Errorf("policy.toml: [backends.%s]: нет такого драйвера (есть: %s)", name, strings.Join(backend.Drivers(), ", "))
+		}
+		var com backendCommon
+		if err := md.PrimitiveDecode(prim, &com); err != nil {
+			return fmt.Errorf("policy.toml: [backends.%s]: %w", name, err)
+		}
+		scheme := com.Scheme
+		if scheme == "" {
+			scheme = d.Scheme
+		}
+		if _, dup := c.Backends[scheme]; dup {
+			return fmt.Errorf("policy.toml: [backends.%s]: схема %s:// уже занята другим бэкендом", name, scheme)
+		}
+		be, err := d.New(d.Info.Merge(com.Info), func(v any) error { return md.PrimitiveDecode(prim, v) })
+		if err != nil {
+			return fmt.Errorf("policy.toml: [backends.%s]: %w", name, err)
+		}
+		c.Backends[scheme] = be
+	}
+	return nil
 }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -192,9 +232,6 @@ func (c *Config) validate() error {
 	}
 	if p.Defaults.LockedWait.Duration == 0 {
 		p.Defaults.LockedWait.Duration = 30 * time.Minute
-	}
-	if p.Backends.Bitwarden.URL == "" {
-		p.Backends.Bitwarden.URL = "http://127.0.0.1:8087"
 	}
 	names := map[string]bool{}
 	for i, r := range p.Requesters {
@@ -229,10 +266,14 @@ func (c *Config) validate() error {
 			return fmt.Errorf("items.toml: имя записи %q: строчные латинские буквы, цифры, . _ -", name)
 		}
 		it.Name = name
-		switch it.Backend() {
-		case "bw", "selftest":
-		default:
-			return fmt.Errorf("items.toml: %s: ref %q — поддерживаются bw:// и selftest://", name, it.Ref)
+		if c.Backends[it.Backend()] == nil {
+			schemes := make([]string, 0, len(c.Backends))
+			for s := range c.Backends {
+				schemes = append(schemes, s+"://")
+			}
+			slices.Sort(schemes)
+			return fmt.Errorf("items.toml: %s: ref %q — нет бэкенда для этой схемы в policy.toml [backends.*] (есть: %s)",
+				name, it.Ref, strings.Join(schemes, ", "))
 		}
 	}
 	return nil

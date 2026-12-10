@@ -72,13 +72,13 @@ func usage() {
 	fmt.Fprint(os.Stderr, tr(`usage:
   sb run --env NAME=sb://item/field ... [--env-file FILE] [--reason TEXT] -- command [args...]
   sb get sb://item/field     print the value (only where policy.toml sets allow_stdout)
-  sb status                  broker, Bitwarden and active grants
+  sb status                  broker, password managers and active grants
   sb log [-n N]              recent requests (no values)
   sb check                   validate policy.toml and items.toml
 `, `использование:
   sb run --env ИМЯ=sb://запись/поле ... [--env-file ФАЙЛ] [--reason ТЕКСТ] -- команда [аргументы...]
   sb get sb://запись/поле    вывести значение (только где в policy.toml есть allow_stdout)
-  sb status                  брокер, Bitwarden и действующие разрешения
+  sb status                  брокер, менеджеры паролей и действующие разрешения
   sb log [-n N]              последние запросы (без значений)
   sb check                   проверить policy.toml и items.toml
 `))
@@ -127,8 +127,6 @@ func explain(r *proto.Response) error {
 	msgs := map[string][2]string{
 		"denied":             {"denied", "отказано"},
 		"timeout":            {"no answer in time, denied (ask again when Сёма is at the laptop)", "никто не ответил вовремя — отказ"},
-		"vault_locked":       {"Bitwarden is locked: unlock it (Super+\\ → /bw) and retry", "Bitwarden закрыт: открой его (Super+\\ → /bw) и повтори"},
-		"premium_required":   {"TOTP needs Bitwarden Premium", "для TOTP нужен Bitwarden Premium"},
 		"stdout_not_allowed": {"printing this value is not allowed; use sb run --env", "выводить это значение нельзя; используй sb run --env"},
 		"no_approver":        {"the approval window did not open (is Noctalia running?)", "окно одобрения не открылось (Noctalia запущена?)"},
 		"unknown_item":       {"no such item in items.toml", "такой записи нет в items.toml"},
@@ -137,10 +135,45 @@ func explain(r *proto.Response) error {
 	if m, ok := msgs[r.Error]; ok {
 		text = tr(m[0], m[1])
 	}
+	if t := backendText(r); t != "" {
+		text = t
+		if r.Error == "vault_locked" {
+			return errors.New(text) // подробность «сейф закрыт (locked)» повторяла бы то же самое
+		}
+	}
 	if r.Message != "" {
 		text += " (" + r.Message + ")"
 	}
 	return errors.New(text)
+}
+
+// backendText — ошибка менеджера паролей общими словами: имя и «как открыть» приходят от бэкенда
+// (policy.toml [backends.*]), sb не знает, какой это менеджер.
+func backendText(r *proto.Response) string {
+	b := r.Backend
+	if b == nil {
+		return ""
+	}
+	name := b.Name
+	if name == "" {
+		name = tr("the password manager", "менеджер паролей")
+	}
+	switch r.Error {
+	case "vault_locked":
+		lang := "en"
+		if ru() {
+			lang = "ru"
+		}
+		if how := b.Unlock[lang]; how != "" {
+			return fmt.Sprintf(tr("%s is locked: unlock it (%s) and retry", "%s закрыт: открой его (%s) и повтори"), name, how)
+		}
+		return fmt.Sprintf(tr("%s is locked: unlock it and retry", "%s закрыт: открой его и повтори"), name)
+	case "field_unavailable":
+		return fmt.Sprintf(tr("%s does not give out this field", "%s не отдаёт это поле"), name)
+	case "backend_unavailable":
+		return fmt.Sprintf(tr("%s is not responding", "%s не отвечает"), name)
+	}
+	return ""
 }
 
 func call(req proto.Request, timeout time.Duration) (*proto.Response, error) {

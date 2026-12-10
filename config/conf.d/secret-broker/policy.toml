@@ -35,10 +35,21 @@ focus_command = ["/usr/bin/niri", "msg", "--json", "focused-window"]
 # Никто не ответил за timeout — уведомление «Нет ответа — запрос отклонён» (один раз на окно).
 expired_command = ["~/.config/mise/conf.d/secret-broker/sb-notify-expired"]
 
-# MVP: тот же bw serve, что у плагина noctalia/bitwarden (Super+\ → /bw открывает сейф).
+# ── Менеджеры паролей ─────────────────────────────────────────────────────────────────────────
+# [backends.<драйвер>] — что поднято на этой машине. Общие ключи: scheme (схема ref в items.toml; по
+# умолчанию — драйвера), name и icon (как показать в окне, sb status, уведомлениях), unlock (как открыть
+# сейф — для «… закрыт: открой его (…)»). Остальные ключи — драйвера. Сменить менеджер: новый драйвер,
+# новая секция здесь, новые ref в items.toml.
+
+# Bitwarden: bw://. MVP — тот же bw serve, что у плагина noctalia/bitwarden (модуль bitwarden/).
 # Позже: свой bw serve у брокера — "unix:///run/secret-broker/bw.sock" (Host-заголовок #22867 учтён).
 [backends.bitwarden]
 url = "http://127.0.0.1:8087"
+unlock = { ru = "Super+\\ → /bw", en = "Super+\\ → /bw" }
+
+# Самопроверка: selftest:// — публичные строки, не секреты (проверка посредника без сейфа).
+[backends.selftest]
+name = "sb self-test"
 
 # ── Кто просит ────────────────────────────────────────────────────────────────────────────────
 # Узнаём по бинарнику (/proc/<pid>/exe, от ядра, а не из argv[0]) в цепочке предков `sb`:
@@ -77,7 +88,7 @@ argv = ["make secrets*", "make -C * secrets*"]
 
 # ── Правила ───────────────────────────────────────────────────────────────────────────────────
 
-# Банк, почта, сам Bitwarden — метка never-agents в items.toml: не выдаём никому через брокер.
+# Банк, почта, сам менеджер паролей — метка never-agents в items.toml: не выдаём никому через брокер.
 [[rules]]
 requesters = ["*"]
 items = ["label:never-agents"]

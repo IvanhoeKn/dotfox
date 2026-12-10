@@ -19,7 +19,7 @@ def summary(**kw):
         "id": "ab12",
         "who": {"name": "claude-code", "title": "Claude Code", "kind": "agent", "known": True, "via_ssh": False,
                 "terminal": "ghostty"},
-        "items": [{"item": "kube-prod", "title": "Кластер prod", "backend": "Bitwarden", "fields": ["password", "totp"]}],
+        "items": [{"item": "kube-prod", "title": "Кластер prod", "backend": "Самопроверка", "backend_icon": "sb-selftest", "fields": ["password", "totp"]}],
         "command": "kubectl logs web",
     }
     s.update(kw)
@@ -92,8 +92,16 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(calls[0][:4], ["dotfox-notify", "secrets.request-expired", "Нет ответа — запрос отклонён",
                                         "«Кластер prod» · Claude Code"])
-        self.assertIn("--app", calls[0])
-        self.assertEqual(calls[0][calls[0].index("--icon") + 1], "bitwarden")
+        # кто сообщает — менеджер паролей записи из сводки, а не зашитое имя
+        self.assertEqual(calls[0][calls[0].index("--app") + 1], "Самопроверка")
+        self.assertEqual(calls[0][calls[0].index("--icon") + 1], "sb-selftest")
+
+    def test_no_backend_in_summary(self):
+        calls = []
+        s = summary(items=[{"item": "x", "title": "X", "fields": ["password"]}])
+        ne.main(["sb-notify-expired", json.dumps(s)], {"LANG": "ru_RU.UTF-8"}, calls.append)
+        self.assertEqual(calls[0][calls[0].index("--app") + 1], "Менеджер паролей")
+        self.assertEqual(calls[0][calls[0].index("--icon") + 1], "dialog-password")
 
     def test_bad_input(self):
         self.assertEqual(ne.main(["sb-notify-expired", "{oops"], {}, lambda c: None), 2)

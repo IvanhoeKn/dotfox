@@ -42,12 +42,22 @@ type Request struct {
 
 type Response struct {
 	OK      bool              `json:"ok"`
-	Error   string            `json:"error,omitempty"`   // код: denied, timeout, vault_locked, premium_required…
+	Error   string            `json:"error,omitempty"`   // код: denied, timeout, vault_locked, field_unavailable…
 	Message string            `json:"message,omitempty"` // подробность для человека (без значений)
 	Values  map[string]string `json:"values,omitempty"`  // ключ — ссылка sb://…
 	Status  json.RawMessage   `json:"status,omitempty"`
 	Pending json.RawMessage   `json:"pending,omitempty"`
 	Summary json.RawMessage   `json:"summary,omitempty"`
+	// Backend — чей это ответ, если ошибка от менеджера паролей (сейф закрыт и т. п.): клиент пишет
+	// «{name} закрыт: {unlock}», не зная, какой это менеджер.
+	Backend *BackendInfo `json:"backend,omitempty"`
+}
+
+// BackendInfo — имя, значок и как открыть сейф (язык → текст) у менеджера паролей.
+type BackendInfo struct {
+	Name   string            `json:"name"`
+	Icon   string            `json:"icon,omitempty"`
+	Unlock map[string]string `json:"unlock,omitempty"`
 }
 
 // SocketPath — $XDG_RUNTIME_DIR/secret-broker/sock (или $SB_SOCKET для тестов).

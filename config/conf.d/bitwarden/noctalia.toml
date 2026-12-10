@@ -1,0 +1,10 @@
+# ~/.config/noctalia/bitwarden.toml — настройки плагина noctalia/bitwarden; кладёт модуль bitwarden/.
+# Noctalia читает все *.toml в ~/.config/noctalia/ и сливает таблицы, так что noctalia/config.toml
+# про них не знает. Сам плагин включён в [plugins] enabled там: массивы Noctalia не сливает
+# (docs/upstream.md).
+#
+# Bitwarden в лаунчере (/bw, Super+\ — niri, passwords.kdl). Работает через `bw serve` на 127.0.0.1 — пока
+# сейф открыт, любая локальная программа может читать пароли, поэтому сейф закрывается сам через 30 минут.
+[plugin_settings."noctalia/bitwarden"]
+vault_timeout = "30"
+clear_clipboard_seconds = 30

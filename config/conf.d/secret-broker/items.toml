@@ -1,14 +1,16 @@
 # Карта «логическое имя → запись в менеджере паролей» → ~/.config/secret-broker/items.toml (симлинк).
 # В refs и модулях пишем sb://<имя>/<поле>; переезд на другой менеджер = поменять ref здесь.
 #
-#   ref     bw://<ID записи> (надёжно: ID не повторяется) или bw://<точное имя записи> (должно быть одно);
-#           ID: `bw get item <имя> | jq -r .id` или в веб-сейфе в адресе записи.
+#   ref     <схема>://<запись>; схему обслуживает бэкенд из policy.toml [backends.*], как адресовать
+#           запись — у его драйвера (src/internal/backend/<драйвер>.go). Сейчас bw://<ID записи> (надёжно:
+#           ID не повторяется) или bw://<точное имя записи> (должно быть одно).
 #   fields  какие поля можно просить: username, password, totp, notes, uri, fields.<имя поля>; пусто — любые
 #   labels  метки для policy.toml (never-agents — не выдавать никогда)
 #   title   как показать в окне
 #   match   адреса/хосты для будущего Quick fill (фаза 2)
 #
-# TOTP считает bw serve (нужен Bitwarden Premium); без Premium запрос кончится ошибкой premium_required.
+# Код (totp) считает сам менеджер. Если он поле не отдаёт (тариф, тип записи) — ошибка field_unavailable,
+# причину пишет драйвер.
 
 # Пароль API mihomo (его спрашивает metacubexd) → make secrets → /etc/mihomo/secret.env.
 [items.mihomo-api]

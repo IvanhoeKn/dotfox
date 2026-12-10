@@ -1,16 +1,53 @@
 package policy
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"dotfox.dev/secret-broker/internal/backend"
 	"dotfox.dev/secret-broker/internal/peer"
 )
 
+// testvault — драйвер-заглушка: ядро не должно знать ни одного настоящего менеджера.
+type testVault struct {
+	info backend.Info
+	url  string
+}
+
+func (v *testVault) Info() backend.Info { return v.info }
+func (v *testVault) Get(context.Context, string, string) (string, error) {
+	return "", backend.ErrNotFound
+}
+func (v *testVault) Status(context.Context) backend.Status { return backend.Status{State: "ok"} }
+
+func init() {
+	backend.Register("testvault", backend.Driver{
+		Scheme: "tv",
+		Info:   backend.Info{Name: "Test Vault", Icon: "test-vault"},
+		New: func(info backend.Info, decode func(any) error) (backend.Backend, error) {
+			c := struct {
+				URL string `toml:"url"`
+			}{}
+			if err := decode(&c); err != nil {
+				return nil, err
+			}
+			return &testVault{info: info, url: c.URL}, nil
+		},
+	})
+}
+
 const testPolicy = `
+[backends.testvault]
+url = "x"
+unlock = { ru = "открой Test Vault", en = "open Test Vault" }
+
+[backends.selftest]
+name = "Самопроверка"
+
 [defaults]
 action = "ask"
 grant_ttl = "15m"
@@ -64,16 +101,16 @@ grant_ttl = "0s"
 
 const testItems = `
 [items.mihomo-api]
-ref = "bw://mihomo-api"
+ref = "tv://mihomo-api"
 fields = ["password"]
 
 [items.keycloak-corp]
-ref = "bw://3f9c0000-0000-0000-0000-00000000e21a"
+ref = "tv://3f9c0000-0000-0000-0000-00000000e21a"
 fields = ["username", "password", "totp"]
 labels = ["work"]
 
 [items.bank]
-ref = "bw://bank"
+ref = "tv://bank"
 labels = ["never-agents"]
 
 [items.sb-selftest]
@@ -172,20 +209,24 @@ func TestItemFields(t *testing.T) {
 	if !c.Items["bank"].AllowsField("totp") {
 		t.Error("empty fields = any")
 	}
-	if it.Backend() != "bw" || it.Target() != "mihomo-api" {
+	if it.Backend() != "tv" || it.Target() != "mihomo-api" {
 		t.Errorf("ref split: %s %s", it.Backend(), it.Target())
 	}
 }
 
 func TestLoadRejects(t *testing.T) {
 	bad := map[string][2]string{
-		"unknown key":       {testPolicy + "\n[defaults2]\nx=1\n", testItems},
-		"typo in rule":      {testPolicy + "\n[[rules]]\nrequesters=[\"*\"]\nitems=[\"*\"]\naction=\"allow\"\nallow_stdut=true\n", testItems},
-		"bad action":        {"[[rules]]\nrequesters=[\"*\"]\nitems=[\"*\"]\naction=\"maybe\"\n", testItems},
-		"unknown requester": {"[[rules]]\nrequesters=[\"nobody\"]\nitems=[\"*\"]\naction=\"deny\"\n", testItems},
-		"unknown item":      {"[[rules]]\nrequesters=[\"*\"]\nitems=[\"nothing\"]\naction=\"deny\"\n", testItems},
-		"bad scheme":        {"", "[items.x]\nref = \"op://Personal/x\"\n"},
-		"bad item name":     {"", "[items.X]\nref = \"bw://x\"\n"},
+		"unknown key":        {testPolicy + "\n[defaults2]\nx=1\n", testItems},
+		"typo in rule":       {testPolicy + "\n[[rules]]\nrequesters=[\"*\"]\nitems=[\"*\"]\naction=\"allow\"\nallow_stdut=true\n", testItems},
+		"bad action":         {"[[rules]]\nrequesters=[\"*\"]\nitems=[\"*\"]\naction=\"maybe\"\n", testItems},
+		"unknown requester":  {"[[rules]]\nrequesters=[\"nobody\"]\nitems=[\"*\"]\naction=\"deny\"\n", testItems},
+		"unknown item":       {"[[rules]]\nrequesters=[\"*\"]\nitems=[\"nothing\"]\naction=\"deny\"\n", testItems},
+		"bad scheme":         {"", "[items.x]\nref = \"op://Personal/x\"\n"},
+		"bad item name":      {"", "[items.X]\nref = \"tv://x\"\n"},
+		"unknown driver":     {"[backends.keepass]\n", testItems},
+		"driver typo key":    {"[backends.testvault]\nurll = \"x\"\n", "[items.x]\nref = \"tv://x\"\n"},
+		"scheme twice":       {"[backends.testvault]\nscheme = \"selftest\"\n[backends.selftest]\n", "[items.x]\nref = \"selftest://\"\n"},
+		"no backend for ref": {"[backends.selftest]\n", "[items.x]\nref = \"tv://x\"\n"},
 	}
 	for name, in := range bad {
 		if _, err := load(t, in[0], in[1]); err == nil {
@@ -200,5 +241,20 @@ func TestGlob(t *testing.T) {
 	}
 	if !globAny("*codex*", "node /usr/lib/codex/bin.js exec") || globAny("make secrets*", "make install") {
 		t.Error("globAny")
+	}
+}
+
+func TestBackendsFromConfig(t *testing.T) {
+	c := mustLoad(t)
+	tv, ok := c.Backends["tv"].(*testVault)
+	if !ok || tv.url != "x" {
+		t.Fatalf("testvault: %+v", c.Backends["tv"])
+	}
+	// имя и значок — умолчания драйвера, подсказка «как открыть» — из policy.toml
+	if i := tv.Info(); i.Name != "Test Vault" || i.Icon != "test-vault" || i.Unlock["ru"] != "открой Test Vault" {
+		t.Fatalf("testvault info: %+v", i)
+	}
+	if i := c.Backends["selftest"].Info(); i.Name != "Самопроверка" {
+		t.Fatalf("selftest info: %+v", i)
 	}
 }

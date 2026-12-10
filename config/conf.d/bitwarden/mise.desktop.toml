@@ -71,12 +71,16 @@ run = 'sh "$HOME/.config/mise/conf.d/bitwarden/setup.sh"'
 # Пункт лаунчера с Wayland вместо X11 (почему — в самом файле). Перекрывает системный по имени.
 [dotfiles]
 "~/.local/share/applications/bitwarden.desktop" = "bitwarden.desktop"
+# Интерфейс самого менеджера на столе — тоже здесь, а не в niri/ и noctalia/: сменить менеджер = заменить
+# модуль. Super+\ → /bw (niri подключает passwords.kdl) и настройки плагина noctalia/bitwarden.
+"~/.config/niri/passwords.kdl" = "passwords.kdl"
+"~/.config/noctalia/bitwarden.toml" = "noctalia.toml"
 
 # Не включено (решить после теста):
 #   • SSH-агент Bitwarden (Settings → App settings → Enable SSH agent) и
 #     SSH_AUTH_SOCK=~/.bitwarden-ssh-agent.sock — пока ключи у ssh-agent системы.
 #   • Всплывающий поиск по Super+\: официальный плагин Noctalia `noctalia/bitwarden` (лаунчер /bw, работает
-#     через `bw serve` на 127.0.0.1:8087) + wtype для автонабора — сделано, Mod+Backslash (niri/config.kdl).
+#     через `bw serve` на 127.0.0.1:8087) + wtype для автонабора — сделано, Mod+Backslash (passwords.kdl).
 #   • MCP-сервер Bitwarden (@bitwarden/mcp-server) — не ставим: даёт агенту чтение и запись всего сейфа.
 
 # MCP-сервер Bitwarden (официальный, npm) — установлен, но НИКУДА НЕ ПОДКЛЮЧЁН: даёт агенту читать, менять

@@ -33,6 +33,7 @@
     "close": "Close"
   },
   "expired": {
+    "app": "Password manager",
     "title": "No answer, request denied",
     "body": "{what} · {who}"
   },

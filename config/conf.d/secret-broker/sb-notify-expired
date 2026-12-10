@@ -92,8 +92,13 @@ def main(argv, env, send):
         return 2
     if not isinstance(s, dict):
         return 2
-    title, body = message(s, Tr(load(lang(env))))
-    return send(["dotfox-notify", CATEGORY, title, body, "--app", "Bitwarden", "--icon", "bitwarden",
+    tr = Tr(load(lang(env)))
+    title, body = message(s, tr)
+    # кто сообщает — менеджер паролей записи (имя и значок у его бэкенда в policy.toml)
+    first = (s.get("items") or [{}])[0]
+    app = first.get("backend") or tr("expired.app")
+    icon = first.get("backend_icon") or "dialog-password"
+    return send(["dotfox-notify", CATEGORY, title, body, "--app", app, "--icon", icon,
                  "--replace", f"sb-expired-{s.get('id', '')}"]) or 0
 
 

@@ -2,7 +2,7 @@
 -- Окно одобрения запроса к посреднику секретов — компактное, как окно SSH-агента 1Password
 -- (docs/specs/2026-12-10-secret-approve-v3-design.md):
 --
---   [значок кто] ─•─ [значок Bitwarden]
+--   [значок кто] ─•─ [значок менеджера паролей записи — из запроса; нет — замок]
 --   Разрешить {кто} использовать {что}
 --   [ключ] запись            (одна запись — второй строкой команда; несколько — команда под списком)
 --   [Отклонить] [Разрешить]
@@ -225,12 +225,11 @@ function onOpen(context)
     id, token = i, t
   end
   req = nil
-  whoText, whoIcon, whoGlyph = "", nil, "terminal-2"
+  whoText, whoIcon, whoGlyph, backendIcon = "", nil, "terminal-2", nil
   decided = false
   armed = false
   loadError = nil
   shownAt = noctalia.nowMs()
-  backendIcon = noctalia.appIconPath("bitwarden", 128)
   panel.setNeedsFrameTick(true)
   panel.setWantsSecondTicks(true)
   render()
@@ -256,6 +255,9 @@ function onOpen(context)
     end
     req = data
     resolveWho()
+    -- значок менеджера паролей приходит в запросе (policy.toml [backends.*] icon); нет — глиф «замок»
+    local bi = req.items[1] and req.items[1].backend_icon
+    backendIcon = if bi and bi ~= "" then noctalia.appIconPath(bi, 128) else nil
     render()
   end, 5000)
 end

@@ -24,9 +24,33 @@ import (
 // unix-сокет: `bw serve --hostname unix:///путь` отвечает 403, если в запросе нет
 // Host: localhost:8087 (bitwarden/clients#22867, открыт) — поэтому Host ставим явно.
 type Bitwarden struct {
+	info   Info
 	base   string // http://127.0.0.1:8087
 	host   string // Host для unix-сокета (#22867), для TCP — пусто
 	client *http.Client
+}
+
+// Драйвер «bitwarden»: секция [backends.bitwarden] в policy.toml, ссылки bw://<ID или имя> в items.toml.
+// Ключи секции: url (адрес bw serve, по умолчанию http://127.0.0.1:8087) + общие name, icon, unlock.
+func init() {
+	Register("bitwarden", Driver{
+		Scheme: "bw",
+		Info:   Info{Name: "Bitwarden", Icon: "bitwarden"},
+		New: func(info Info, decode func(any) error) (Backend, error) {
+			c := struct {
+				URL string `toml:"url"`
+			}{URL: "http://127.0.0.1:8087"}
+			if err := decode(&c); err != nil {
+				return nil, err
+			}
+			b, err := NewBitwarden(c.URL)
+			if err != nil {
+				return nil, err
+			}
+			b.info = info
+			return b, nil
+		},
+	})
 }
 
 func NewBitwarden(rawURL string) (*Bitwarden, error) {
@@ -52,10 +76,11 @@ func NewBitwarden(rawURL string) (*Bitwarden, error) {
 	default:
 		return nil, fmt.Errorf("bw serve: адрес %q — нужен http://127.0.0.1:порт или unix:///путь", rawURL)
 	}
-	return &Bitwarden{base: base, host: host, client: &http.Client{Transport: tr, Timeout: 15 * time.Second}}, nil
+	return &Bitwarden{info: Info{Name: "Bitwarden", Icon: "bitwarden"}, base: base, host: host,
+		client: &http.Client{Transport: tr, Timeout: 15 * time.Second}}, nil
 }
 
-func (b *Bitwarden) Name() string { return "Bitwarden" }
+func (b *Bitwarden) Info() Info { return b.info }
 
 type bwResp struct {
 	Success bool            `json:"success"`
@@ -100,7 +125,7 @@ func classify(msg string, code int) error {
 	case strings.Contains(m, "locked"), strings.Contains(m, "not logged in"), strings.Contains(m, "you are not logged"):
 		return fmt.Errorf("%w: %s", ErrLocked, msg)
 	case strings.Contains(m, "premium"):
-		return fmt.Errorf("%w: %s", ErrPremium, msg)
+		return fmt.Errorf("%w: для кода нужен Bitwarden Premium (%s)", ErrFieldUnavailable, msg)
 	case strings.Contains(m, "not found"), strings.Contains(m, "no totp"):
 		return fmt.Errorf("%w: %s", ErrNotFound, msg)
 	case strings.Contains(m, "more than one"):
@@ -118,11 +143,11 @@ func (b *Bitwarden) Status(ctx context.Context) Status {
 	}
 	if err := b.call(ctx, "/status", &st); err != nil {
 		if errors.Is(err, ErrLocked) {
-			return Status{Name: b.Name(), State: "locked"}
+			return Status{State: "locked"}
 		}
-		return Status{Name: b.Name(), State: "unavailable", Detail: err.Error()}
+		return Status{State: "unavailable", Detail: err.Error()}
 	}
-	return Status{Name: b.Name(), State: st.Template.Status}
+	return Status{State: st.Template.Status}
 }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

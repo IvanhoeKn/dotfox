@@ -101,7 +101,7 @@ func TestBitwardenFields(t *testing.T) {
 func TestBitwardenErrors(t *testing.T) {
 	ctx := context.Background()
 	b := newFake(t, &fakeBW{})
-	if _, err := b.Get(ctx, "mihomo-api", "totp"); !errors.Is(err, ErrPremium) {
+	if _, err := b.Get(ctx, "mihomo-api", "totp"); !errors.Is(err, ErrFieldUnavailable) || !strings.Contains(err.Error(), "Premium") {
 		t.Errorf("totp without premium: %v", err)
 	}
 	if _, err := b.Get(ctx, "nope", "password"); !errors.Is(err, ErrNotFound) {
@@ -154,7 +154,7 @@ func TestBitwardenUnixHostHeader(t *testing.T) {
 }
 
 func TestSelftest(t *testing.T) {
-	if v, err := (Selftest{}).Get(context.Background(), "", "password"); err != nil || v != SelftestValue {
+	if v, err := (&Selftest{}).Get(context.Background(), "", "password"); err != nil || v != SelftestValue {
 		t.Fatal(v, err)
 	}
 }

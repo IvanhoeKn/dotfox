@@ -80,7 +80,7 @@ type Server struct {
 	SelfExe  string // бинарник sb: клиент обязан быть им (сверяем exe пира)
 	Audit    *audit.Log
 	UI       ApproverUI // nil — окно из policy.toml [approver]
-	// Backends по схеме; nil — по конфигу (bw → Bitwarden, selftest).
+	// Backends по схеме — заменяют поднятые из policy.toml [backends.*] (для тестов).
 	Backends map[string]backend.Backend
 	Now      func() time.Time
 	// ShowDelay — пауза перед показом следующего запроса (окно успевает закрыться).
@@ -157,11 +157,12 @@ type Summary struct {
 }
 
 type SummaryItem struct {
-	Item    string   `json:"item"`
-	Title   string   `json:"title"`
-	Backend string   `json:"backend"`
-	Fields  []string `json:"fields"`
-	Labels  []string `json:"labels,omitempty"`
+	Item        string   `json:"item"`
+	Title       string   `json:"title"`
+	Backend     string   `json:"backend"`                // имя менеджера паролей записи
+	BackendIcon string   `json:"backend_icon,omitempty"` // его значок; пусто — окно рисует замок
+	Fields      []string `json:"fields"`
+	Labels      []string `json:"labels,omitempty"`
 }
 
 func (s *Server) now() time.Time {
@@ -231,16 +232,20 @@ func (s *Server) config() (*policy.Config, error) {
 }
 
 func (s *Server) backends(cfg *policy.Config) map[string]backend.Backend {
-	if s.Backends != nil {
-		return s.Backends
+	m := map[string]backend.Backend{}
+	for k, v := range cfg.Backends {
+		m[k] = v
 	}
-	m := map[string]backend.Backend{"selftest": backend.Selftest{}}
-	if bw, err := backend.NewBitwarden(cfg.Policy.Backends.Bitwarden.URL); err == nil {
-		m["bw"] = bw
-	} else {
-		log.Printf("bitwarden: %v", err)
+	for k, v := range s.Backends {
+		m[k] = v
 	}
 	return m
+}
+
+// beInfo — описание бэкенда для ответа клиенту.
+func beInfo(be backend.Backend) *proto.BackendInfo {
+	i := be.Info()
+	return &proto.BackendInfo{Name: i.Name, Icon: i.Icon, Unlock: i.Unlock}
 }
 
 func (s *Server) ui(cfg *policy.Config) ApproverUI {
@@ -425,10 +430,13 @@ func (s *Server) get(ctx context.Context, cfg *policy.Config, p *peer.Peer, req 
 			return done("error", fail("backend_unavailable", "нет бэкенда "+name))
 		}
 		if st := be.Status(ctx); !st.Ready() {
+			code, msg := "backend_unavailable", be.Info().Name+": "+st.Detail
 			if st.State == "locked" || st.State == "unauthenticated" {
-				return done("error", fail("vault_locked", be.Name()+": сейф закрыт ("+st.State+")"))
+				code, msg = "vault_locked", be.Info().Name+": сейф закрыт ("+st.State+")"
 			}
-			return done("error", fail("backend_unavailable", be.Name()+": "+st.Detail))
+			r := fail(code, msg)
+			r.Backend = beInfo(be)
+			return done("error", r)
 		}
 	}
 
@@ -498,15 +506,18 @@ func (s *Server) get(ctx context.Context, cfg *policy.Config, p *peer.Peer, req 
 
 	vals := map[string]string{}
 	for _, w := range ws {
-		v, err := bes[w.item.Backend()].Get(ctx, w.item.Target(), w.r.Field)
+		be := bes[w.item.Backend()]
+		v, err := be.Get(ctx, w.item.Target(), w.r.Field)
 		if err != nil {
 			code := "backend_error"
-			for _, e := range []error{backend.ErrLocked, backend.ErrPremium, backend.ErrNotFound, backend.ErrAmbiguous, backend.ErrUnavailable} {
+			for _, e := range backend.Codes {
 				if errors.Is(err, e) {
 					code = e.Error()
 				}
 			}
-			return done("error", fail(code, fmt.Sprintf("%s/%s: %v", w.r.Item, w.r.Field, err)))
+			r := fail(code, fmt.Sprintf("%s/%s: %v", w.r.Item, w.r.Field, err))
+			r.Backend = beInfo(be)
+			return done("error", r)
 		}
 		vals[w.r.String()] = v
 	}
@@ -561,11 +572,11 @@ func (s *Server) askUser(ctx context.Context, cfg *policy.Config, id string, who
 			if title == "" {
 				title = w.item.Name
 			}
-			be := "Bitwarden"
-			if w.item.Backend() == "selftest" {
-				be = "selftest"
+			var bi backend.Info
+			if be := s.backends(cfg)[w.item.Backend()]; be != nil {
+				bi = be.Info()
 			}
-			sum.Items = append(sum.Items, SummaryItem{Item: w.r.Item, Title: title, Backend: be, Labels: w.item.Labels})
+			sum.Items = append(sum.Items, SummaryItem{Item: w.r.Item, Title: title, Backend: bi.Name, BackendIcon: bi.Icon, Labels: w.item.Labels})
 			i = len(sum.Items) - 1
 			byItem[w.r.Item] = i
 		}
@@ -952,10 +963,17 @@ func (s *Server) status(cfg *policy.Config) proto.Response {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	st := statusInfo{Socket: s.Socket, Config: s.CfgDir, Audit: s.Audit.Path(), Grants: []grantInfo{}}
-	for _, name := range []string{"bw", "selftest"} {
-		if be := s.backends(cfg)[name]; be != nil {
-			st.Backends = append(st.Backends, be.Status(ctx))
-		}
+	bes := s.backends(cfg)
+	schemes := make([]string, 0, len(bes))
+	for k := range bes {
+		schemes = append(schemes, k)
+	}
+	slices.Sort(schemes)
+	for _, k := range schemes {
+		be := bes[k]
+		bst := be.Status(ctx)
+		bst.Name, bst.Icon = be.Info().Name, be.Info().Icon
+		st.Backends = append(st.Backends, bst)
 	}
 	for name := range cfg.Items {
 		st.Items = append(st.Items, name)

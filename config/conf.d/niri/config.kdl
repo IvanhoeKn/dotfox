@@ -383,11 +383,7 @@ binds {
     // окна занимают его место; «Не беспокоить» — уведомления копятся молча.
     Mod+B hotkey-overlay-title="Hide/Show Bar: Noctalia" { spawn-sh "noctalia msg bar-toggle"; }
     Mod+N hotkey-overlay-title="Do Not Disturb: Noctalia" { spawn-sh "noctalia msg notification-dnd-toggle"; }
-    // Пароли: Super+\ — Bitwarden в лаунчере Noctalia (плагин noctalia/bitwarden, /bw). Не Ctrl+Shift+Space:
-    // занято в IntelliJ; не Super+Shift+Space — рядом с Super+Space (раскладка).
-    // IPC обрезает пробел в контексте («/bw » → «/bw»), а провайдер включается только после пробела —
-    // допечатываем его wtype'ом в уже открытый лаунчер.
-    Mod+Backslash hotkey-overlay-title="Bitwarden" { spawn-sh "noctalia msg panel-open launcher /bw && sleep 0.15 && wtype ' '"; }
+    // Пароли: Super+\ — у модуля менеджера паролей (passwords.kdl, подключён внизу файла).
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
     // Note: the entire command goes as a single argument. It's passed verbatim to `sh -c`.
@@ -692,3 +688,6 @@ include optional=true "~/.config/niri/host.kdl"
 // цвета рамок по теме — генерирует Noctalia (config/conf.d/noctalia/templates/niri-colors.kdl)
 include optional=true "~/.config/niri/theme-colors.kdl"
 include "~/.config/niri/monitors.kdl"
+// клавиши менеджера паролей (Super+\…) кладёт его модуль: сменить менеджер — заменить модуль, этот файл
+// не трогать. Привязки из include сливаются с binds выше (проверено niri 26.04: niri validate).
+include optional=true "~/.config/niri/passwords.kdl"
