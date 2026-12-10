@@ -100,7 +100,7 @@ left = "none"
 
 # Погода — Open-Meteo, без ключей. Город — здесь же, обычным конфигом.
 [location]
-address = "Moscow, Russia"   # город погоды; подпись под погодой на столе — [desktop_widgets.widget.city]
+address = "Moscow, Russia"
 
 [weather]
 enabled = true
@@ -149,7 +149,7 @@ session_unlocked = "~/.config/noctalia/hooks/kbd-layout.sh unlock"
 # пиксели экрана Vivobook (1646×926); для другого монитора — отдельный файл слоя машины.
 [desktop_widgets]
 enabled = true
-widget_order = ["date", "time", "weather", "city"]
+widget_order = ["date", "time", "weather"]
 
 [desktop_widgets.widget.date]
 type = "clock"
@@ -193,18 +193,3 @@ color = "on_surface"
 shadow = true
 background = false
 
-# Где эта погода: у виджета погоды подписи города нет, поэтому отдельная строка (статичный текст
-# через clock-виджет без токенов времени). Меняешь [location] — поменяй и здесь.
-[desktop_widgets.widget.city]
-type = "clock"
-output = "eDP-1"
-cx = 823.0
-cy = 300.0
-box_width = 200.0
-box_height = 20.0
-[desktop_widgets.widget.city.settings]
-format = "Москва"
-center_text = true
-color = "on_surface"
-shadow = true
-background = false
