@@ -1,17 +1,23 @@
-# Язык системы — одна переменная. От неё всё: Noctalia (бар, блокировка, уведомления — shell.lang пуст,
-# Noctalia берёт язык из LANG), даты и время, программы, экран входа (greetd читает /etc/default/locale →
-# /etc/locale.conf через pam_env). Никаких LC_* поверх: раньше niri ставил LC_TIME=ru_RU — убрано.
+# Язык и часовой пояс системы — по одной переменной.
+# Язык: от него всё — Noctalia (бар, блокировка, уведомления — shell.lang пуст, Noctalia берёт язык из LANG),
+# даты и время, программы, экран входа (greetd читает /etc/default/locale → /etc/locale.conf через pam_env).
+# Никаких LC_* поверх: раньше niri ставил LC_TIME=ru_RU — убрано.
 # Переключить на русский: system_locale = "ru_RU.UTF-8" → `make update` → выйти из сеанса и войти.
+# Часовой пояс: часы бара, блокировки и программ берут его из системы (/etc/localtime), своих поясов нет.
 [vars]
 system_locale = "en_US.UTF-8"
+system_timezone = "Europe/Istanbul"   # UTC+3 круглый год, без перехода на летнее время
 
 # Генерируем обе локали, чтобы переключение не требовало ничего, кроме переменной.
 [bootstrap.packages]
 "apt:locales" = "latest"
 
 [bootstrap.hooks.post-packages]
-description = "locale: сгенерировать en_US.UTF-8 и ru_RU.UTF-8"
-run = "need=; for l in en_US ru_RU; do locale -a | grep -qx \"$l.utf8\" || { sudo sed -i \"s/^# *$l.UTF-8 UTF-8/$l.UTF-8 UTF-8/\" /etc/locale.gen; need=1; }; done; [ -z \"$need\" ] || sudo locale-gen"
+description = "locale: сгенерировать en_US.UTF-8 и ru_RU.UTF-8, часовой пояс {{ vars.system_timezone }}"
+run = [
+  "need=; for l in en_US ru_RU; do locale -a | grep -qx \"$l.utf8\" || { sudo sed -i \"s/^# *$l.UTF-8 UTF-8/$l.UTF-8 UTF-8/\" /etc/locale.gen; need=1; }; done; [ -z \"$need\" ] || sudo locale-gen",
+  "[ \"$(timedatectl show -p Timezone --value)\" = '{{ vars.system_timezone }}' ] || sudo timedatectl set-timezone '{{ vars.system_timezone }}'",
+]
 
 # Только LANG: без LANGUAGE и LC_* — иначе они перебьют язык при переключении.
 # В Debian 13 /etc/default/locale — симлинк на /etc/locale.conf (его же пишет localectl), пишем сам файл.
