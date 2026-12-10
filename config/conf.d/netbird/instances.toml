@@ -12,5 +12,5 @@ url_key = "NETBIRD_WORK_URL"
 [home]   # netbird-home.service: netstack, только SOCKS 127.0.0.1:1081 для mihomo
 socket = "unix:///var/run/netbird-home.sock"
 url_key = "NETBIRD_HOME_URL"
-# 51820 занят рабочим; DNS машины не трогать (DNS задаётся отдельно — vpn-dns)
-up_flags = ["--wireguard-port", "51821", "--disable-dns"]
+# свой порт WireGuard (vars.netbird_home_port в mise.vpn.toml); DNS машины не трогать (DNS задаётся отдельно — vpn-dns)
+up_flags = ["--wireguard-port", "{{ vars.netbird_home_port }}", "--disable-dns"]

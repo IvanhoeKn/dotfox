@@ -7,6 +7,12 @@
 # («Wiretrustee <dev@wiretrustee.com>», RSA 3072, 2021-09-25, без срока). На странице доков отпечаток
 # напечатан только для RPM-ключа (AA9C 09AA…A61F); этот снят с самого ключа, подпись InRelease им
 # проверена (gpgv, 2026-12-10).
+[vars]
+# Порт WireGuard домашнего NetBird (netstack; 51820 занят рабочим). Одно значение: им домашний поднимается
+# (instances.toml), по нему его UDP идёт мимо TUN mihomo (правило маршрутизации в netbird-home.service) и
+# kill switch выпускает его прямо в Wi-Fi (netguard/killswitch.nft) — иначе прямые связи с пирами не строятся.
+netbird_home_port = 51821
+
 [bootstrap.apt.sources.netbird]
 uris = "https://pkgs.netbird.io/debian"
 suites = "stable"
@@ -32,6 +38,7 @@ enabled = true
 # Домашний NetBird — второй экземпляр в netstack (SOCKS 127.0.0.1:1081 для mihomo).
 [bootstrap.files."/etc/systemd/system/netbird-home.service"]
 source = "netbird-home.service"
+template = true       # {{ vars.netbird_home_port }}
 owner = "root"
 group = "root"
 mode = "0644"
@@ -45,6 +52,7 @@ on_change = "restart"
 # Экземпляры (сокет, переменная адреса, флаги первого входа) — список для netbird-agent, в код не вписан.
 [bootstrap.files."/etc/netguard/netbird.toml"]
 source = "instances.toml"
+template = true       # {{ vars.netbird_home_port }}
 owner = "root"
 group = "root"
 mode = "0644"

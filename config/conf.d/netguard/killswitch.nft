@@ -69,6 +69,8 @@ table inet netguard {
 
 		meta skuid "mihomo" accept                    # исходящие самого mihomo (DIRECT, VPN, DoH)
 		meta mark & 0xffffff00 == 0x0001bd00 accept   # NetBird: WireGuard и служебный трафик с меткой
+		# домашний NetBird (netstack, без метки): его UDP-порт (vars.netbird_home_port, netbird/mise.vpn.toml), только root
+		meta skuid 0 udp sport {{ vars.netbird_home_port }} accept
 
 		# окно входа в Wi-Fi: напрямую, с DNS этой сети — только через интерфейс из portal_if (обычно пуст)
 		meta skuid "netguard-portal" oifname @portal_if accept

@@ -72,8 +72,8 @@ socketserver.ThreadingTCPServer.allow_reuse_address = True
 socketserver.ThreadingTCPServer(("10.77.0.1", 80), H).serve_forever()
 EOF
 ip netns exec ngcafe python3 -I "$W/cafe.py" & CP=$!
-# killswitch.nft — шаблон mise: подставить отметку mihomo (vars.mihomo_output_mark) как при установке
-sed 's/{{ *vars\.mihomo_output_mark *}}/8228/' "$SRC/killswitch.nft" > "$W/killswitch.nft"
+# killswitch.nft — шаблон mise: подставить порт домашнего NetBird (vars.netbird_home_port) как при установке
+sed 's/{{ *vars\.netbird_home_port *}}/51821/' "$SRC/killswitch.nft" > "$W/killswitch.nft"
 ip netns exec ngcli nft -f "$W/killswitch.nft"
 SOCK="$W/portal.sock"
 chown netguard-portal "$W"

@@ -23,6 +23,12 @@ RuntimeDirectory=netbird-home
 LogsDirectory=netbird-home
 ExecStart=/usr/bin/netbird service run --service netbird-home --config /var/lib/netbird-home/default.json \
 	--daemon-addr unix:///var/run/netbird-home.sock --log-file /var/log/netbird-home/client.log --log-level info
+# В netstack NetBird не метит свои пакеты (метку 0x1BD00 ставит только интерфейс в ядре), а весь его UDP — WireGuard
+# и ICE/STUN — идёт с одного порта. Его — мимо TUN mihomo (правила mihomo с приоритетом 9000+): mihomo подменил бы
+# адрес и порт, и прямые связи с пирами не строились бы, только relay. Kill switch выпускает тот же порт.
+ExecStartPre=-+/usr/sbin/ip rule del priority 8991
+ExecStartPre=+/usr/sbin/ip rule add priority 8991 ipproto udp sport {{ vars.netbird_home_port }} lookup main
+ExecStopPost=-+/usr/sbin/ip rule del priority 8991
 Restart=always
 RestartSec=30
 
