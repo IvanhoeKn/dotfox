@@ -206,6 +206,21 @@ enabled = [
 ]
 auto_update = "none"
 
+# Источники. Как только в конфиге есть хоть один [[plugins.source]], встроенные official/community
+# пропадают (проверено на 5.7.0: `noctalia msg plugins source list` показал только dotfox, и
+# noctalia/bitwarden выгрузился) — поэтому они перечислены явно.
+[[plugins.source]]
+name = "official"
+kind = "git"
+location = "https://github.com/noctalia-dev/official-plugins"
+enabled = true
+
+[[plugins.source]]
+name = "community"
+kind = "git"
+location = "https://github.com/noctalia-dev/community-plugins"
+enabled = true
+
 # Свои плагины — папкой из репо (источник path: Noctalia её только читает, git-операций нет,
 # обновляются вместе с репо). Правка .luau подхватывается сама, plugin.toml — после config-reload.
 [[plugins.source]]
