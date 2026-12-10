@@ -4,16 +4,28 @@
 # (есть только при `make secrets`, config/refs/vpn.refs); без них файл не трогается. Значения не печатаются.
 set -eu
 [ -n "${NETBIRD_WORK:-}${NETBIRD_HOME:-}" ] || exit 0
-url() {   # адрес сервера из заметки: строка «<ключ со словом url>: …» (management_url, managment_url, url…)
-	#         или просто строка, начинающаяся с http(s)://
-	v=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*[A-Za-z_-]*[Uu][Rr][Ll][[:space:]]*[:=][[:space:]]*//p' | head -n 1)
-	[ -n "$v" ] || v=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*\(https\{0,1\}:\/\/[^[:space:]]*\).*/\1/p' | head -n 1)
-	printf '%s' "$v" | sed 's/[[:space:]]*$//'
+# Заметка — строго «management_url: https://…». Опечатка в ключе или лишняя строка — ошибка с именем ключа
+# (значения не печатаются), адрес не обновляется: утилита не угадывает.
+url() {   # $1 — имя записи, $2 — заметка
+	bad=$(printf '%s\n' "$2" | grep -v '^[[:space:]]*$' | grep -v '^[[:space:]]*management_url[[:space:]]*:' || true)
+	if [ -n "$bad" ]; then
+		key=$(printf '%s\n' "$bad" | head -n 1 | sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_-]*\)[[:space:]]*:.*/\1/p')
+		if [ -n "$key" ]; then
+			echo "netbird: запись $1: незнакомый ключ «$key» (нужен ровно «management_url»)" >&2
+		else
+			echo "netbird: запись $1: строка не в виде «management_url: https://…»" >&2
+		fi
+		return 1
+	fi
+	v=$(printf '%s\n' "$2" | sed -n 's/^[[:space:]]*management_url[[:space:]]*:[[:space:]]*//p' | head -n 1 | sed 's/[[:space:]]*$//')
+	[ -n "$v" ] || { echo "netbird: запись $1: нет строки «management_url: https://…»" >&2; return 1; }
+	printf '%s' "$v"
 }
-work=$(url "${NETBIRD_WORK:-}")
-home=$(url "${NETBIRD_HOME:-}")
-[ -n "${NETBIRD_WORK:-}" ] && [ -z "$work" ] && echo "netbird: в заметке netbird-work нет адреса сервера (строка «management_url: https://…»)" >&2
-[ -n "${NETBIRD_HOME:-}" ] && [ -z "$home" ] && echo "netbird: в заметке netbird-home нет адреса сервера (строка «management_url: https://…»)" >&2
+rc=0
+work=""; home=""
+if [ -n "${NETBIRD_WORK:-}" ]; then work=$(url netbird-work "$NETBIRD_WORK") || rc=1; fi
+if [ -n "${NETBIRD_HOME:-}" ]; then home=$(url netbird-home "$NETBIRD_HOME") || rc=1; fi
+[ "$rc" = 0 ] || exit 1
 new=$(printf "NETBIRD_WORK_URL='%s'\nNETBIRD_HOME_URL='%s'\n" "$work" "$home")
 if [ "$(sudo cat /etc/netguard/netbird.env 2>/dev/null || true)" != "$new" ]; then
 	printf '%s\n' "$new" | sudo sh -c 'umask 077; install -d -m 0755 /etc/netguard; cat > /etc/netguard/netbird.env.new && mv /etc/netguard/netbird.env.new /etc/netguard/netbird.env'

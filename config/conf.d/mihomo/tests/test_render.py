@@ -83,6 +83,28 @@ class ParseAwg(unittest.TestCase):
         self.assertIn("awg-home", err)
         self.assertIsNone(mr.check_dns({"address": "https://dns.example/dns-query", "via": ""}, exits))
 
+    def test_amneziawg_v3(self):
+        v3 = AWG + "HeaderProtectionKey = aGVhZGVyLXByb3RlY3Rpb24ta2V5LWV4YW1wbGUtMDA=\nContentPaddingAddition = 10-100\n" \
+                   "RekeyAfterTime = 100-120\nMaxHandshakeAttempts = 15-20\nRandomTrailers = true\nDisableCookies = 0\n" \
+                   "S3 = 20\nS4 = 8\nI1 = <b 0xf6ab><r 10>\n"
+        v3 = v3.replace("[Peer]", "[Peer]\nAdvancedSecurity = on")
+        o = mr.parse_awg("awg-home", v3)["amnezia-wg-option"]
+        self.assertEqual(o["version"], 3)
+        self.assertEqual(o["header-protection-key"], "aGVhZGVyLXByb3RlY3Rpb24ta2V5LWV4YW1wbGUtMDA=")
+        self.assertEqual((o["content-padding-addition"], o["rekey-after-time"], o["max-handshake-attempts"]),
+                         ("10-100", "100-120", "15-20"))
+        self.assertIs(o["random-trailers"], True)
+        self.assertIs(o["disable-cookies"], False)
+        self.assertEqual((o["s3"], o["s4"], o["i1"]), (20, 8, "<b 0xf6ab><r 10>"))
+
+    def test_v1_conf_has_no_version_3(self):
+        self.assertNotIn("version", mr.parse_awg("awg-home", AWG)["amnezia-wg-option"])
+
+    def test_unknown_conf_keys_reported_by_name(self):
+        p = mr.parse_awg("awg-home", AWG.replace("[Peer]", "FutureKnob = 7\n[Peer]"))
+        self.assertEqual(mr.unknown_keys(AWG.replace("[Peer]", "FutureKnob = 7\n[Peer]")), ["FutureKnob"])
+        self.assertNotIn("futureknob", str(p))
+
     def test_plain_wireguard_has_no_amnezia_block(self):
         text = "\n".join(l for l in AWG.splitlines() if not l.split("=")[0].strip() in
                          {"Jc", "Jmin", "Jmax", "S1", "S2", "H1", "H2", "H3", "H4"})
@@ -104,16 +126,22 @@ class Notes(unittest.TestCase):
         self.assertEqual(mr.parse_kv("address: 172.29.172.254\nvia: awg-home\n"),
                          {"address": "172.29.172.254", "via": "awg-home"})
 
-    def test_tolerant_format(self):
-        self.assertEqual(mr.parse_kv("  Address = 172.29.172.254  \n\n VIA:awg-home"),
-                         {"address": "172.29.172.254", "via": "awg-home"})
-        self.assertEqual(mr.parse_kv("management_url: https://nb.example.org:443")["management_url"],
-                         "https://nb.example.org:443")       # двоеточие в значении остаётся
+    def test_unknown_key_is_error(self):
+        # Сёма: «утилита не должна принимать ошибочные» — опечатка в ключе = понятная ошибка, а не догадка
+        with self.assertRaises(ValueError) as cm:
+            mr.parse_kv("adress: 172.29.172.254", allowed={"address", "via"})
+        self.assertIn("adress", str(cm.exception))
+        with self.assertRaises(ValueError):
+            mr.parse_kv("172.29.172.254", allowed={"address", "via"})     # строка без ключа
+        self.assertEqual(mr.parse_kv("management_url: https://nb.example.org:443", allowed={"management_url"}),
+                         {"management_url": "https://nb.example.org:443"})   # двоеточие в значении остаётся
 
     def test_dns_from_env_notes(self):
         self.assertEqual(mr.dns_from_env({"MIHOMO_DNS": "address: 172.29.172.254\nvia: awg-home"}),
                          {"address": "172.29.172.254", "via": "awg-home"})
         self.assertIsNone(mr.dns_from_env({"PATH": "/bin"}))
+        self.assertEqual(mr.dns_from_env({"MIHOMO_DNS": "address: 172.29.172.254"}),
+                         {"address": "172.29.172.254", "via": ""})
         with self.assertRaises(ValueError):
             mr.dns_from_env({"MIHOMO_DNS": "via: awg-home"})   # без address — ошибка, а не тихий публичный DNS
 
@@ -127,9 +155,10 @@ class Assemble(unittest.TestCase):
         self.assertIn('  nameserver: ["172.29.172.254#awg-home"]   # @render:dns', out)
         self.assertNotIn("1.1.1.1", out)
 
-    def test_dns_without_via(self):
-        out = mr.assemble(BASE, {"address": "https://dns.example/dns-query", "via": ""}, False)
-        self.assertIn('nameserver: ["https://dns.example/dns-query"]', out)
+    def test_dns_without_via_goes_through_vpn_group(self):
+        # via не указан → через любой живой выход VPN (группа VPN), никогда не мимо туннеля
+        out = mr.assemble(BASE, {"address": "172.29.172.254", "via": ""}, True)
+        self.assertIn('nameserver: ["172.29.172.254#VPN"]', out)
 
     def test_always_on_when_exits_exist(self):
         out = mr.assemble(BASE, None, True)

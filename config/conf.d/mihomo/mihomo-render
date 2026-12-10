@@ -8,7 +8,8 @@
                            (обычный make install) — файлы не трогаются.
   mihomo-render assemble   при каждом старте mihomo (ExecStartPre, root): /etc/mihomo/dotfiles.yaml + секреты →
                            /run/mihomo/config.yaml (root:mihomo 0640). Строки с метками `@render:…`:
-                             @render:dns       nameserver ← DNS из vpn-dns («адрес#выход»), иначе как в репо;
+                             @render:dns       nameserver ← DNS из vpn-dns («адрес#выход», без via — «адрес#VPN»),
+                                               иначе как в репо;
                              @render:default   есть выходы VPN → [VPN, DIRECT] («всегда VPN вкл»), иначе как в репо;
                              @render:vpn-only  есть выходы → [VPN, REJECT].
 Значения секретов не печатаются никогда.
@@ -26,8 +27,26 @@ BASE_CONF = "/etc/mihomo/dotfiles.yaml"
 OUT_CONF = "/run/mihomo/config.yaml"
 EXIT_PREFIX = "MIHOMO_EXIT_"
 
+# Ключи .conf AmneziaWG (amneziawg-tools src/config.c) → amnezia-wg-option mihomo (adapter/outbound/wireguard.go).
 AMNEZIA_KEYS = {"jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4",
                 "i1", "i2", "i3", "i4", "i5", "j1", "j2", "j3", "itime"}
+V15_ONLY = {"j1", "j2", "j3", "itime"}            # убраны в AmneziaWG 2+, с version: 3 mihomo их не принимает
+V3_KEYS = {                                       # AmneziaWG 3.x: есть хоть один → version: 3
+    "headerprotectionkey": "header-protection-key",
+    "contentpaddingaddition": "content-padding-addition",
+    "rekeyaftertime": "rekey-after-time",
+    "rekeytimeout": "rekey-timeout",
+    "rejectaftertime": "reject-after-time",
+    "keepalivetimeout": "keepalive-timeout",
+    "maxhandshakeattempts": "max-handshake-attempts",
+}
+V3_BOOL = {"randomtrailers": "random-trailers", "disablecookies": "disable-cookies"}
+# Известные, но mihomo не нужные: DNS (DNS задаётся отдельно — vpn-dns), AllowedIPs (решают правила mihomo),
+# AdvancedSecurity (флаг пира AmneziaWG 3; в mihomo такого поля нет), служебные ключи wg-quick.
+KNOWN_IGNORED = {"dns", "allowedips", "advancedsecurity", "listenport", "fwmark", "table", "saveconfig",
+                 "preup", "postup", "predown", "postdown"}
+KNOWN = {"privatekey", "address", "mtu", "publickey", "presharedkey", "endpoint", "persistentkeepalive"} | \
+    AMNEZIA_KEYS | set(V3_KEYS) | set(V3_BOOL) | KNOWN_IGNORED
 
 
 def _sections(text):
@@ -45,6 +64,22 @@ def _sections(text):
         if "=" in line and cur is not None:
             k, v = line.split("=", 1)
             cur[1][k.strip().lower()] = v.strip()
+    return out
+
+
+def _bool(v):
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
+
+def unknown_keys(text):
+    """Имена ключей .conf, которых конвертер не знает (печатаются только имена, без значений)."""
+    out = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line and not line.startswith(("#", ";", "[")) and "=" in line:
+            k = line.split("=", 1)[0].strip()
+            if k.lower() not in KNOWN and k not in out:
+                out.append(k)
     return out
 
 
@@ -92,11 +127,23 @@ def parse_awg(name, text):
     if iface.get("mtu"):
         p["mtu"] = _num(iface["mtu"])
     p["udp"] = True
-    awg = {}
+    awg, v3 = {}, False
     for _, sec in secs:
         for k, v in sec.items():
-            if k in AMNEZIA_KEYS and v != "":
+            if v == "":
+                continue
+            if k in AMNEZIA_KEYS:
                 awg[k] = _num(v)
+            elif k in V3_KEYS:
+                awg[V3_KEYS[k]] = v           # диапазоны «10-100» — строкой, ключ base64 — как есть (mihomo декодирует)
+                v3 = True
+            elif k in V3_BOOL:
+                awg[V3_BOOL[k]] = _bool(v)
+                v3 = True
+    if v3:
+        awg["version"] = 3
+        for k in V15_ONLY:
+            awg.pop(k, None)
     if awg:
         p["amnezia-wg-option"] = awg
     return p
@@ -111,13 +158,21 @@ def exits_from_env(env):
     return out
 
 
-def parse_kv(text):
-    """Заметка Битвардена «ключ: значение» (или «ключ = значение») по строке → {ключ в нижнем регистре: значение}."""
+def parse_kv(text, allowed=None):
+    """Заметка Битвардена «ключ: значение» по строке → {ключ: значение}. Строго: ключи — ровно из allowed, строка без
+    «ключ:» или незнакомый ключ (опечатка) — ошибка с именем ключа (значения в текст ошибки не попадают)."""
     out = {}
-    for raw in (text or "").splitlines():
-        m = re.match(r"^\s*([A-Za-z_][\w-]*)\s*[:=]\s*(.*?)\s*$", raw)
-        if m and m.group(2):
-            out.setdefault(m.group(1).lower(), m.group(2))
+    for n, raw in enumerate((text or "").splitlines(), 1):
+        if not raw.strip():
+            continue
+        m = re.match(r"^\s*([A-Za-z_][\w-]*)\s*:\s*(.*?)\s*$", raw)
+        if not m:
+            raise ValueError(f"строка {n} не в виде «ключ: значение»")
+        key, val = m.group(1), m.group(2)
+        if allowed is not None and key not in allowed:
+            raise ValueError(f"незнакомый ключ «{key}» (можно: {', '.join(sorted(allowed))})")
+        if val:
+            out.setdefault(key, val)
     return out
 
 
@@ -125,7 +180,10 @@ def dns_from_env(env):
     """MIHOMO_DNS — заметка vpn-dns (address: …, via: …). Нет переменной — None; нет address — ошибка."""
     if "MIHOMO_DNS" not in env:
         return None
-    kv = parse_kv(env["MIHOMO_DNS"])
+    try:
+        kv = parse_kv(env["MIHOMO_DNS"], allowed={"address", "via"})
+    except ValueError as e:
+        raise ValueError(f"запись vpn-dns: {e}") from None
     if not kv.get("address"):
         raise ValueError("запись vpn-dns: в заметке нет строки «address: …»")
     return {"address": kv["address"], "via": kv.get("via", "")}
@@ -161,7 +219,8 @@ def assemble(base, dns, have_exits):
         nl = "\n" if line.endswith("\n") else ""
         body = line[:-1] if nl else line
         if dns and dns.get("address") and _mark(body, "dns"):
-            entry = dns["address"] + (f"#{dns['via']}" if dns.get("via") else "")
+            # via — конкретный выход; без via — группа VPN (любой живой выход): DNS никогда не идёт мимо туннеля
+            entry = f"{dns['address']}#{dns.get('via') or 'VPN'}"
             body = _replace_value(body, json.dumps([entry]))
         elif have_exits and _mark(body, "default"):
             body = _replace_value(body, "[VPN, DIRECT]")
@@ -196,6 +255,12 @@ def cmd_secrets():
         except ValueError as e:
             print(f"mihomo-render: {e} — выходы VPN не обновлены", file=sys.stderr)
             return 1
+        for key in sorted(k for k in env if k.startswith(EXIT_PREFIX)):
+            unknown = unknown_keys(env[key])
+            if unknown:
+                name = key[len(EXIT_PREFIX):].lower().replace("_", "-")
+                print(f"mihomo-render: выход {name}: незнакомые ключи конфига (не переданы в mihomo): "
+                      f"{', '.join(unknown)}", file=sys.stderr)
         text = render_provider(exits)
         if _sudo_read(PROVIDER) != text:
             _sudo_write(PROVIDER, text, "0640")
