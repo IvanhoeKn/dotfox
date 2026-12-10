@@ -17,5 +17,6 @@
 | Noctalia | Любой `[[plugins.source]]` в `config.toml` убирает встроенные `official`/`community` (5.7.0) — в доках не сказано | `noctalia/config.toml`: оба источника перечислены явно | ⏳ баг-репорт или строка в доках |
 | Noctalia | Переводы плагина не следуют смене `[shell] lang` на лету — только после выключения/включения плагина | ничего (язык меняют редко) | ⏳ баг-репорт |
 | Noctalia | Наведение на `ui.button` `variant = "primary"` заменяет акцентную заливку серым hover — главная кнопка под курсором выглядит неглавной | ничего (окно `dotfox/secret-approve`) | ⏳ идея: hover как оттенок акцента |
+| mihomo (MetaCubeX) | AmneziaWG 3: `PersistentKeepalive` в `.conf` бывает диапазоном (`25-35`, amneziawg-tools `u16_range_from_string`), а `persistent-keepalive` в mihomo — только целое (v1.19.34, `adapter/outbound/wireguard.go`) | `mihomo-render` берёт нижнюю границу (`config/conf.d/mihomo/mihomo-render`) | ⏳ issue/PR: принимать диапазон, как для `rekey-after-time` |
 | bitwarden/clients | `bw serve` на unix-сокете отвечает 403 без `Host: localhost:8087` (issue #22867 уже есть) | посредник секретов шлёт заголовок | следим |
 | Bitwarden desktop | Автонабор (autotype) на Linux — заглушка `todo!` | посредник секретов + плагин `/bw` | следим |

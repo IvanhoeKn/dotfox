@@ -29,7 +29,7 @@ D — переезд с донгла. ⚠️ «Всегда VPN вкл» нел�
   чтение/диагностика и команды `netguard-try`.
 - Мои модули: `config/conf.d/{mihomo,netguard,netbird,network-manager,docker(сетевое),swap(новый)}`,
   `config/refs/vpn.refs`, `scripts/agent/deploy`. В `docs/backlog.md` — только строки 32–34, 36, 39, 43, 46, 59, 60,
-  62, 71–74.
+  62, 76–79.
 - Ни одного вписанного диапазона, который должен стыковаться с другими (пул Docker, исключения TUN, «локалка»
   kill switch). Допустимы константы протокола: loopback, link-local `169.254.0.0/16`/`fe80::/10`, multicast,
   broadcast, DHCP-порты, fake-ip `198.18.0.0/16` из конфига mihomo.
