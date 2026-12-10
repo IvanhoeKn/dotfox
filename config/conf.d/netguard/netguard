@@ -1,0 +1,185 @@
+#!/usr/bin/python3 -I
+"""netguard — реестр сетей машины для VPN-стека (dotfiles, config/conf.d/netguard; слой vpn).
+
+Зачем: диапазоны, которые должны стыковаться (исключения TUN mihomo, «локалка» kill switch, пул Docker),
+руками не вписываются — их собирает реестр из живого состояния и пересобирает при каждом изменении сети.
+Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.3. Тесты: tests/test_netguard.py.
+
+Элементы реестра и старшинство (при пересечении выключается младший, Docker не выключается, а переезжает):
+  1  uplink:<iface>    сеть, через которую сейчас интернет (интерфейс с маршрутом по умолчанию)
+  2  netbird:<wt*>     рабочий NetBird: сеть интерфейса + пришедшие через него маршруты
+  3  netbird:home      домашний NetBird (netstack, без интерфейса) — план B
+  4  vpn:<имя>         выход VPN: только адрес сервера /32 (внутренний адрес туннеля маршрутов не создаёт)
+  —  docker            пул netpool
+"""
+import datetime
+import ipaddress
+import json
+from typing import NamedTuple
+
+OWN_DEVS = ("docker", "br-", "veth")     # Docker
+SKIP_DEVS = ("lo", "Meta")               # loopback, TUN mihomo
+NETBIRD_DEVS = ("wt",)                   # NetBird на ядре (wt0, wt1…)
+
+RANK = {"uplink": 1, "netbird": 2, "netbird-home": 3, "vpn-exit": 4}
+
+# Пары видов, пересечение которых не конфликт: две карты в одной сети; выход VPN за локальной сетью.
+COMPATIBLE = {frozenset({"uplink"}), frozenset({"vpn-exit"}), frozenset({"uplink", "vpn-exit"})}
+
+
+class Element(NamedTuple):
+    id: str
+    kind: str
+    rank: "int | None"
+    nets: list
+
+
+class Conflict(NamedTuple):
+    a: str                  # кто остался
+    b: str                  # кто уступил
+    cidr: str               # какая сеть уступившего пересеклась (она и выключена)
+    disabled: "str | None"  # id выключенного элемента (None — Docker, он переезжает)
+    move: "str | None"      # "docker", если переезжает пул
+
+
+class Sets(NamedTuple):
+    lan4: list
+    lan6: list
+    tun_exclude: list
+
+
+def _skip(dev):
+    return not dev or dev in SKIP_DEVS or dev.startswith(OWN_DEVS)
+
+
+def _net(dst):
+    if not dst or dst == "default":
+        return None
+    try:
+        net = ipaddress.ip_network(dst if "/" in dst else dst + ("/32" if ":" not in dst else "/128"), strict=False)
+    except ValueError:
+        return None
+    return None if net.prefixlen == 0 else net
+
+
+def _global_nets(addrs, ifname):
+    out = []
+    for link in addrs:
+        if link.get("ifname") != ifname:
+            continue
+        for a in link.get("addr_info", []):
+            if a.get("scope") != "global":
+                continue
+            try:
+                out.append(ipaddress.ip_interface(f"{a['local']}/{a['prefixlen']}").network)
+            except (KeyError, ValueError):
+                pass
+    return out
+
+
+def collect_live(routes, addrs, docker_pool):
+    """Элементы из `ip -j route show table all`, `ip -j addr` и пула Docker (или None)."""
+    uplinks, netbird = [], {}
+    for r in routes:
+        dev = r.get("dev", "")
+        if _skip(dev):
+            continue
+        if dev.startswith(NETBIRD_DEVS):
+            net = _net(r.get("dst"))
+            if net is not None:
+                netbird.setdefault(dev, []).append(net)
+            else:
+                netbird.setdefault(dev, [])
+            continue
+        if r.get("dst") == "default" and r.get("table", "main") == "main" and dev not in uplinks:
+            uplinks.append(dev)
+    for link in addrs:
+        dev = link.get("ifname", "")
+        if dev.startswith(NETBIRD_DEVS) and _global_nets(addrs, dev):
+            netbird.setdefault(dev, [])
+
+    els = []
+    for dev in sorted(uplinks):
+        nets = _global_nets(addrs, dev)
+        if nets:
+            els.append(Element(f"uplink:{dev}", "uplink", RANK["uplink"], nets))
+    for dev in sorted(netbird):
+        nets = _global_nets(addrs, dev) + netbird[dev]
+        uniq = []
+        for n in nets:
+            if n not in uniq:
+                uniq.append(n)
+        els.append(Element(f"netbird:{dev}", "netbird", RANK["netbird"], uniq))
+    if docker_pool is not None:
+        els.append(Element("docker", "docker", None, [docker_pool]))
+    return els
+
+
+def _loser(x, y):
+    """(победитель, проигравший) по старшинству; Docker всегда уступает; равенство — по id."""
+    if x.kind == "docker":
+        return y, x
+    if y.kind == "docker":
+        return x, y
+    if (x.rank, x.id) <= (y.rank, y.id):
+        return x, y
+    return y, x
+
+
+def find_conflicts(elements):
+    """Пересечения сетей разных элементов → список Conflict (детерминированный порядок)."""
+    out = []
+    els = sorted(elements, key=lambda e: e.id)
+    for i, x in enumerate(els):
+        for y in els[i + 1:]:
+            if frozenset({x.kind, y.kind}) in COMPATIBLE or (x.kind == y.kind == "docker"):
+                continue
+            win, lose = _loser(x, y)
+            for ln in lose.nets:
+                if any(ln.version == wn.version and ln.overlaps(wn) for wn in win.nets):
+                    docker = lose.kind == "docker"
+                    c = Conflict(a=win.id, b=lose.id, cidr=str(ln),
+                                 disabled=None if docker else lose.id, move="docker" if docker else None)
+                    if c not in out:
+                        out.append(c)
+    return sorted(out, key=lambda c: (c.b, c.cidr, c.a))
+
+
+def _collapse(nets, version):
+    picked = [n for n in nets if n.version == version]
+    return [str(n) for n in sorted(ipaddress.collapse_addresses(picked))]
+
+
+def render_sets(elements, conflicts):
+    """Наборы для kill switch и исключений TUN. Выключенные сети (cidr конфликта) не попадают никуда."""
+    off = {(c.disabled, c.cidr) for c in conflicts if c.disabled}
+    lan, exclude = [], []
+    for e in elements:
+        nets = [n for n in e.nets if (e.id, str(n)) not in off]
+        if e.kind in ("uplink", "docker"):
+            lan += nets
+            exclude += nets
+        elif e.kind == "netbird":
+            exclude += nets
+    v4 = _collapse(exclude, 4)
+    return Sets(lan4=_collapse(lan, 4), lan6=_collapse(lan, 6), tun_exclude=v4)
+
+
+def render_nft(sets):
+    """Одна транзакция nft: перезаписать наборы lan4/lan6 таблицы inet netguard."""
+    lines = []
+    for name, items in (("lan4", sets.lan4), ("lan6", sets.lan6)):
+        lines.append(f"flush set inet netguard {name}")
+        if items:
+            lines.append(f"add element inet netguard {name} {{ {', '.join(items)} }}")
+    return "\n".join(lines) + "\n"
+
+
+def render_state(elements, conflicts, sets):
+    doc = {
+        "elements": [{"id": e.id, "kind": e.kind, "rank": e.rank, "nets": [str(n) for n in e.nets]} for e in elements],
+        "conflicts": [c._asdict() for c in conflicts],
+        "sets": sets._asdict(),
+        "updated": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"

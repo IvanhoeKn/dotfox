@@ -1,0 +1,162 @@
+[
+ {
+  "ifindex": 1,
+  "ifname": "lo",
+  "flags": [
+   "LOOPBACK",
+   "UP",
+   "LOWER_UP"
+  ],
+  "mtu": 65536,
+  "qdisc": "noqueue",
+  "operstate": "UNKNOWN",
+  "group": "default",
+  "txqlen": 1000,
+  "link_type": "loopback",
+  "addr_info": [
+   {
+    "family": "inet",
+    "local": "127.0.0.1",
+    "prefixlen": 8,
+    "scope": "host",
+    "label": "lo"
+   },
+   {
+    "family": "inet6",
+    "local": "::1",
+    "prefixlen": 128,
+    "scope": "host",
+    "noprefixroute": true
+   }
+  ]
+ },
+ {
+  "ifindex": 2,
+  "ifname": "wlo1",
+  "flags": [
+   "BROADCAST",
+   "MULTICAST",
+   "UP",
+   "LOWER_UP"
+  ],
+  "mtu": 1500,
+  "qdisc": "noqueue",
+  "operstate": "UP",
+  "group": "default",
+  "txqlen": 1000,
+  "link_type": "ether",
+  "addr_info": [
+   {
+    "family": "inet",
+    "local": "192.168.0.207",
+    "prefixlen": 24,
+    "broadcast": "192.168.0.255",
+    "scope": "global",
+    "dynamic": true,
+    "noprefixroute": true,
+    "label": "wlo1"
+   },
+   {
+    "family": "inet6",
+    "local": "fe80::ad33:f6c:4e64:a7f7",
+    "prefixlen": 64,
+    "scope": "link",
+    "noprefixroute": true
+   }
+  ]
+ },
+ {
+  "ifindex": 5,
+  "ifname": "docker0",
+  "flags": [
+   "NO-CARRIER",
+   "BROADCAST",
+   "MULTICAST",
+   "UP"
+  ],
+  "mtu": 1500,
+  "qdisc": "noqueue",
+  "operstate": "DOWN",
+  "group": "default",
+  "link_type": "ether",
+  "addr_info": [
+   {
+    "family": "inet",
+    "local": "172.17.0.1",
+    "prefixlen": 24,
+    "broadcast": "172.17.0.255",
+    "scope": "global",
+    "label": "docker0"
+   }
+  ]
+ },
+ {
+  "ifindex": 6,
+  "ifname": "Meta",
+  "flags": [
+   "POINTOPOINT",
+   "MULTICAST",
+   "NOARP",
+   "UP",
+   "LOWER_UP"
+  ],
+  "mtu": 9000,
+  "qdisc": "fq_codel",
+  "operstate": "UNKNOWN",
+  "group": "default",
+  "txqlen": 500,
+  "link_type": "none",
+  "addr_info": [
+   {
+    "family": "inet",
+    "local": "198.18.0.1",
+    "prefixlen": 30,
+    "broadcast": "198.18.0.3",
+    "scope": "global",
+    "label": "Meta"
+   },
+   {
+    "family": "inet6",
+    "local": "fe80::68af:d564:c9ec:cb40",
+    "prefixlen": 64,
+    "scope": "link",
+    "stable-privacy": true,
+    "protocol": "kernel_ll"
+   }
+  ]
+ },
+ {
+  "ifindex": 7,
+  "ifname": "wlx202351b41f82",
+  "flags": [
+   "BROADCAST",
+   "MULTICAST",
+   "UP",
+   "LOWER_UP"
+  ],
+  "mtu": 1500,
+  "qdisc": "noqueue",
+  "operstate": "UP",
+  "group": "default",
+  "txqlen": 1000,
+  "link_type": "ether",
+  "addr_info": [
+   {
+    "family": "inet",
+    "local": "192.168.0.111",
+    "prefixlen": 24,
+    "broadcast": "192.168.0.255",
+    "scope": "global",
+    "dynamic": true,
+    "noprefixroute": true,
+    "label": "wlx202351b41f82"
+   },
+   {
+    "family": "inet6",
+    "local": "fe80::189f:cb9b:c63c:bb17",
+    "prefixlen": 64,
+    "scope": "link"
+   }
+  ]
+ }
+]
