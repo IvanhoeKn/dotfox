@@ -15,7 +15,7 @@ local id = nil
 local req = nil -- сводка запроса из брокера
 local decided = false
 local armed = false
-local sinceOpenMs = 0
+local shownAt = 0 -- noctalia.nowMs() в момент открытия панели (для задержки против промаха)
 local openedAt = 0 -- noctalia.nowMs() в момент получения сводки
 local details = false
 local loadError = nil
@@ -242,7 +242,7 @@ function onOpen(context)
   armed = false
   details = false
   loadError = nil
-  sinceOpenMs = 0
+  shownAt = noctalia.nowMs()
   panel.setNeedsFrameTick(true)
   panel.setWantsSecondTicks(true)
   render()
@@ -271,18 +271,26 @@ function onOpen(context)
   end, 5000)
 end
 
--- задержка против промаха: кнопки оживают через ARM_MS после показа
-function onFrameTick(deltaMs)
-  sinceOpenMs += deltaMs
-  if not armed and sinceOpenMs >= ARM_MS then
+-- задержка против промаха: кнопки оживают через ARM_MS после показа. Кадры — для точности;
+-- при повторном открытии панели они приходят не всегда (5.7.0), поэтому то же проверяет update().
+local function tryArm()
+  if not armed and noctalia.nowMs() - shownAt >= ARM_MS then
     armed = true
     panel.setNeedsFrameTick(false)
+    return true
+  end
+  return false
+end
+
+function onFrameTick(_deltaMs)
+  if tryArm() then
     render()
   end
 end
 
--- раз в секунду: таймер
+-- раз в секунду: таймер (и запасной путь для задержки)
 function update()
+  tryArm()
   if req ~= nil and not decided then
     render()
   end
