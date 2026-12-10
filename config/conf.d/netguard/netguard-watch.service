@@ -1,0 +1,16 @@
+# dotfiles (config/conf.d/netguard/mise.vpn.toml) → /etc/systemd/system/netguard-watch.service
+# Реестр сетей: на каждое изменение адресов и маршрутов пересобирает «локальные сети» kill switch и
+# исключения TUN mihomo (`netguard watch` → `netguard sync`). Системная служба: работает и без входа в сеанс.
+# Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.3.
+[Unit]
+Description=netguard: реестр сетей (kill switch, исключения TUN)
+After=netguard-killswitch.service
+Before=network.target mihomo.service
+
+[Service]
+ExecStart=/usr/local/sbin/netguard watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

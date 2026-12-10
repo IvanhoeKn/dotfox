@@ -3,7 +3,9 @@
 # маршрутизатор — наружу всё равно ничего не уходит, кроме локалки, NetBird и DHCP.
 #   жёсткий режим = юнит включён (enabled + running);
 #   мягкий режим  = юнит выключен (защищает только группа VPN без DIRECT в mihomo).
-# ЭТАП 0: выключен. Опыты — только через `sudo netguard-try ks-on` (с автооткатом).
+# Жёсткий режим по умолчанию (docs/specs/2026-12-10-vpn-permanent-design.md §4.1). Наборы «локальных сетей»
+# в таблице пустые — сразу после загрузки таблицы их заполняет `netguard sync` (ExecStartPost), дальше —
+# служба netguard-watch на каждое изменение сети.
 # Таблица ссылается на пользователя mihomo (meta skuid): без него nft не загрузит её и юнит будет failed.
 [Unit]
 Description=netguard: kill switch (nftables)
@@ -21,7 +23,10 @@ Type=oneshot
 RemainAfterExit=yes
 # nft -f атомарен: ошибка в файле — старая таблица (или её отсутствие) остаётся как была
 ExecStart=/usr/sbin/nft -f /etc/netguard/killswitch.nft
+# сразу заполнить живые сети (без сети — пустые наборы, это безопасно); ошибка реестра не снимает защиту
+ExecStartPost=-/usr/local/sbin/netguard sync
 ExecReload=/usr/sbin/nft -f /etc/netguard/killswitch.nft
+ExecReload=-/usr/local/sbin/netguard sync
 ExecStop=-/usr/sbin/nft delete table inet netguard
 
 [Install]

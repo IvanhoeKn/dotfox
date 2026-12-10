@@ -1,4 +1,7 @@
-# netguard — свой маленький «сторож» сети вокруг mihomo. Слой vpn. План: docs/plans/2026-12-10-vpn-stack.md
+# netguard — свой маленький «сторож» сети вокруг mihomo. Слой vpn. План: docs/plans/2026-12-10-vpn-stack.md,
+# дизайн постоянного режима: docs/specs/2026-12-10-vpn-permanent-design.md
+#   • netguard (реестр сетей) + netguard-watch.service — живые «локальные сети» kill switch и исключения TUN
+#     mihomo, конфликты адресов (ничего не вписано руками);
 #   • netguard-killswitch.service + killswitch.nft — kill switch, слой 2 (nftables, живёт без mihomo);
 #   • netguard-try — «мёртвая рука»: опыты с TUN / kill switch / DNS по SSH с автооткатом через N минут.
 #
@@ -25,6 +28,25 @@ owner = "root"
 group = "root"
 mode = "0644"
 notify = ["netguard-killswitch"]
+
+[bootstrap.files."/usr/local/sbin/netguard"]
+source = "netguard"
+owner = "root"
+group = "root"
+mode = "0755"
+notify = ["netguard-watch"]
+
+[bootstrap.files."/etc/systemd/system/netguard-watch.service"]
+source = "netguard-watch.service"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["netguard-watch"]
+
+[bootstrap.services.netguard-watch]
+state = "running"
+enabled = true
+on_change = "restart"
 
 [bootstrap.files."/usr/local/sbin/netguard-try"]
 source = "netguard-try"

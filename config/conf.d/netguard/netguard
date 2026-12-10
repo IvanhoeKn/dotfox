@@ -5,6 +5,12 @@
 руками не вписываются — их собирает реестр из живого состояния и пересобирает при каждом изменении сети.
 Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.3. Тесты: tests/test_netguard.py.
 
+Команды (от root; ставит mise в /usr/local/sbin/netguard):
+  netguard sync    собрать реестр → /run/netguard/state.json, exclude-cidr.txt; наборы lan4/lan6 kill switch
+                   (если таблица inet netguard загружена); исключения TUN — mihomo перечитывает провайдер через API
+  netguard watch   sync сейчас и на каждое изменение адресов/маршрутов (служба netguard-watch)
+  netguard check   есть ли конфликты (код 1 и список, если да)
+
 Элементы реестра и старшинство (при пересечении выключается младший, Docker не выключается, а переезжает):
   1  uplink:<iface>    сеть, через которую сейчас интернет (интерфейс с маршрутом по умолчанию)
   2  netbird:<wt*>     рабочий NetBird: сеть интерфейса + пришедшие через него маршруты
@@ -15,7 +21,21 @@
 import datetime
 import ipaddress
 import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
 from typing import NamedTuple
+
+STATE_DIR = "/run/netguard"
+STATE_JSON = f"{STATE_DIR}/state.json"
+EXCLUDE_TXT = f"{STATE_DIR}/exclude-cidr.txt"     # rule-provider netguard-exclude в mihomo (route-exclude-address-set)
+DAEMON_JSON = "/etc/docker/daemon.json"
+MIHOMO_CONF = "/etc/mihomo/dotfiles.yaml"
+MIHOMO_SECRET = "/etc/mihomo/secret.env"
+PROVIDER = "netguard-exclude"
 
 OWN_DEVS = ("docker", "br-", "veth")     # Docker
 SKIP_DEVS = ("lo", "Meta")               # loopback, TUN mihomo
@@ -183,3 +203,142 @@ def render_state(elements, conflicts, sets):
         "updated": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     }
     return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+
+
+# ── побочные эффекты (не покрыты unit-тестами; проверка — на машине) ─────────────────────────────────────
+
+def _ip_json(*args):
+    try:
+        out = subprocess.run(["ip", "-j", *args], capture_output=True, text=True, check=True).stdout
+        return json.loads(out or "[]")
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return []
+
+
+def docker_pool():
+    try:
+        with open(DAEMON_JSON, encoding="utf-8") as f:
+            return ipaddress.ip_network((json.load(f).get("default-address-pools") or [])[0]["base"])
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
+
+
+def snapshot():
+    routes = _ip_json("-4", "route", "show", "table", "all") + _ip_json("-6", "route", "show", "table", "all")
+    els = collect_live(routes, _ip_json("addr"), docker_pool())
+    cs = find_conflicts(els)
+    return els, cs, render_sets(els, cs)
+
+
+def _write(path, text):
+    """Атомарно; True, если содержимое изменилось."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return False
+    except OSError:
+        pass
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    return True
+
+
+def _mihomo_api():
+    """(адрес API, пароль) из конфига mihomo и secret.env; None, если mihomo не настроен."""
+    try:
+        with open(MIHOMO_CONF, encoding="utf-8") as f:
+            m = re.search(r"^external-controller:\s*([^\s#]+)", f.read(), re.M)
+        with open(MIHOMO_SECRET, encoding="utf-8") as f:
+            s = re.search(r"^CLASH_OVERRIDE_SECRET=(.*)$", f.read(), re.M)
+    except OSError:
+        return None
+    return (m.group(1), s.group(1).strip()) if m and s else None
+
+
+def refresh_mihomo():
+    api = _mihomo_api()
+    if api is None or subprocess.run(["systemctl", "is-active", "-q", "mihomo"]).returncode != 0:
+        return
+    req = urllib.request.Request(f"http://{api[0]}/providers/rules/{PROVIDER}", method="PUT",
+                                 headers={"Authorization": f"Bearer {api[1]}"})
+    try:
+        urllib.request.urlopen(req, timeout=3).close()
+    except OSError as e:
+        print(f"netguard: mihomo не перечитал {PROVIDER}: {e}", file=sys.stderr)
+
+
+def apply_nft(sets):
+    if subprocess.run(["nft", "list", "table", "inet", "netguard"], capture_output=True).returncode != 0:
+        return      # kill switch выключен — наборы некуда класть (юнит при старте сам позовёт sync)
+    r = subprocess.run(["nft", "-f", "-"], input=render_nft(sets), capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"netguard: nft: {r.stderr.strip()}", file=sys.stderr)
+
+
+def cmd_sync():
+    if os.geteuid() != 0:
+        print("netguard sync: нужен root", file=sys.stderr)
+        return 1
+    els, cs, sets = snapshot()
+    os.makedirs(STATE_DIR, mode=0o755, exist_ok=True)
+    apply_nft(sets)
+    if _write(EXCLUDE_TXT, "".join(f"{n}\n" for n in sets.tun_exclude)):
+        refresh_mihomo()
+    old = None
+    try:
+        with open(STATE_JSON, encoding="utf-8") as f:
+            old = json.load(f).get("conflicts")
+    except (OSError, ValueError):
+        pass
+    _write(STATE_JSON, render_state(els, cs, sets))
+    new = [c._asdict() for c in cs]
+    if new != old:
+        for c in cs:
+            what = "Docker переедет" if c.move else f"выключено: {c.disabled}"
+            print(f"netguard: конфликт {c.cidr} ({c.b}) с {c.a} — {what}", file=sys.stderr)
+    return 0
+
+
+def cmd_check():
+    _, cs, _ = snapshot()
+    for c in cs:
+        what = "Docker переедет" if c.move else f"выключено: {c.disabled}"
+        print(f"{c.cidr} ({c.b}) пересекается с {c.a} — {what}")
+    if not cs:
+        print("netguard: конфликтов нет")
+    return 1 if cs else 0
+
+
+def cmd_watch():
+    rc = cmd_sync()
+    if rc:
+        return rc
+    mon = subprocess.Popen(["ip", "monitor", "address", "route"], stdout=subprocess.PIPE, text=True)
+    os.set_blocking(mon.stdout.fileno(), False)
+    pending = 0.0
+    while mon.poll() is None:
+        line = mon.stdout.readline()
+        if line:
+            pending = time.monotonic() + 2      # изменения приходят пачкой — sync, когда утихнет
+            continue
+        if pending and time.monotonic() >= pending:
+            pending = 0.0
+            cmd_sync()
+        time.sleep(0.3)
+    return 1
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    fn = {"sync": cmd_sync, "watch": cmd_watch, "check": cmd_check}.get(cmd)
+    if fn is None:
+        print(__doc__)
+        return 2
+    return fn()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
