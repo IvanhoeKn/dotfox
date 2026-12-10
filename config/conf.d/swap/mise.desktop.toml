@@ -1,0 +1,47 @@
+# Swap: zram (сжатый swap в памяти, половина RAM) + файл /swapfile 16 ГБ. Слой desktop.
+# Дизайн: docs/specs/2026-12-10-vpn-permanent-design.md §4.10, backlog п. 39.
+#   • zram — первым (приоритет 100): быстро, место на диске не тратит;
+#   • файл — запас для тяжёлого (приоритет 10); размер = RAM, чтобы спящий режим на диск можно было
+#     включить позже без переделки (сам режим не включаем — docs/plan.md, «Питание»).
+# Раздела swap нет и не будет: файл можно увеличить/убрать в любой момент.
+# Откат: убрать файл модуля → `sudo swapoff /swapfile && sudo rm /swapfile`, удалить блок mise:swap из
+# /etc/fstab, `sudo apt remove systemd-zram-generator` (mise apt и хуки не откатывает).
+
+[bootstrap.packages]
+"apt:systemd-zram-generator" = "latest"
+
+# До пакетов: тогда генератор при установке пакета уже видит конфиг.
+[bootstrap.files."/etc/systemd/zram-generator.conf"]
+phase = "pre-packages"
+content = """# dotfiles (config/conf.d/swap/mise.desktop.toml)
+[zram0]
+zram-size = ram / 2
+compression-algorithm = zstd
+swap-priority = 100
+"""
+owner = "root"
+group = "root"
+mode = "0644"
+
+# Блок между метками mise:swap; остальной fstab не трогаем. Включает файл после перезагрузки.
+[bootstrap.files."/etc/fstab"]
+id = "swap"
+block = """/swapfile none swap defaults,pri=10 0 0
+"""
+
+# Файл создаётся один раз (fallocate на ext4 — мгновенно), включается сразу, без перезагрузки.
+# zram-генератор срабатывает при daemon-reload — после него поднимаем zram0 (повторно — ничего не делает).
+[bootstrap.hooks.post-packages]
+description = "swap: /swapfile 16 ГБ и zram0"
+run = '''
+set -e
+if [ ! -e /swapfile ]; then
+	sudo fallocate -l 16G /swapfile
+	sudo chmod 600 /swapfile
+	sudo mkswap -q /swapfile
+	echo "swap: создан /swapfile 16 ГБ"
+fi
+grep -q '^/swapfile ' /proc/swaps || sudo swapon -p 10 /swapfile
+sudo systemctl daemon-reload
+sudo systemctl start systemd-zram-setup@zram0.service
+'''
