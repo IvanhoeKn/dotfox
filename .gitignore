@@ -22,3 +22,6 @@ secrets/
 *.swp
 *~
 .DS_Store
+
+# байткод Python (тесты модулей)
+__pycache__/
