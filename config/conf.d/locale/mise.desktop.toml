@@ -1,6 +1,6 @@
 # Язык системы — одна переменная. От неё всё: Noctalia (бар, блокировка, уведомления — shell.lang пуст,
-# Noctalia берёт язык из LANG), даты и время, программы, экран входа (greetd читает /etc/default/locale
-# через pam_env). Никаких LC_* поверх: раньше niri ставил LC_TIME=ru_RU — убрано.
+# Noctalia берёт язык из LANG), даты и время, программы, экран входа (greetd читает /etc/default/locale →
+# /etc/locale.conf через pam_env). Никаких LC_* поверх: раньше niri ставил LC_TIME=ru_RU — убрано.
 # Переключить на русский: system_locale = "ru_RU.UTF-8" → `make update` → выйти из сеанса и войти.
 [vars]
 system_locale = "en_US.UTF-8"
@@ -14,8 +14,9 @@ description = "locale: сгенерировать en_US.UTF-8 и ru_RU.UTF-8"
 run = "need=; for l in en_US ru_RU; do locale -a | grep -qx \"$l.utf8\" || { sudo sed -i \"s/^# *$l.UTF-8 UTF-8/$l.UTF-8 UTF-8/\" /etc/locale.gen; need=1; }; done; [ -z \"$need\" ] || sudo locale-gen"
 
 # Только LANG: без LANGUAGE и LC_* — иначе они перебьют язык при переключении.
-[bootstrap.files."/etc/default/locale"]
-source = "default-locale"
+# В Debian 13 /etc/default/locale — симлинк на /etc/locale.conf (его же пишет localectl), пишем сам файл.
+[bootstrap.files."/etc/locale.conf"]
+source = "locale.conf"
 template = true       # {{ vars.system_locale }}
 owner = "root"
 group = "root"
