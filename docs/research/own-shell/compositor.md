@@ -54,6 +54,9 @@
 
 ### 3.1. Пустота после закрытия
 
+> **Поправка второго захода** (`foundation/tiling.md` §3): патч #4400 только двигает экран. Если оставшиеся окна уже
+> экрана, пустота останется; ширину растягивает действие `expand-column-to-available-width`, его должен вызвать помощник.
+
 - Это задумано: YaLTeR ответил «Yes, this is intentional» ([#1642](https://github.com/niri-wm/niri/discussions/1642)).
   Просьбы [#2815](https://github.com/niri-wm/niri/discussions/2815),
   [#4327](https://github.com/niri-wm/niri/discussions/4327) и
