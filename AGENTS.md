@@ -13,6 +13,7 @@ zsh) и серверы, разворачиваются через `mise bootstra
 | Промпты для отдельных исследований и задачи параллельных чатов (общие правила — `docs/prompts/README.md`) | `docs/prompts/` |
 | Результаты исследований (отчёты, скриншоты) | `docs/research/<тема>/` (начинать с `README.md`) |
 | Выжимка видео Мокевнина про Vim и агентов | `~/yt-notes/orgprog-vim/vim-vyzhimka.md` |
+| **Своя оболочка: архитектура, решения, схемы, промпты** (отдельный репозиторий) | `~/work/dotfox-shell` |
 | Скриншоты и видео оболочек (Noctalia, DMS, Quickshell…) | `~/yt-notes/shells/` |
 | Dotfiles Мокевнина (референс) | github.com/mokevnin/dotfiles |
 | Правила для любого своего UI (вид, тексты, языки, метод) | `docs/ui-rules.md` |
