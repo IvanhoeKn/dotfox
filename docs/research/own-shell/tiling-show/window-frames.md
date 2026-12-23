@@ -7,7 +7,8 @@
 
 1. **Рамка, скругление и тень** зависят от тайлингового, программа тут почти не мешает.
 2. **Заголовок** рисует либо программа, либо тайлинговый. Полностью одинаковым у всех программ его не сделать нигде.
-3. **Убрать кнопки почти везде можно одной настройкой** (`button-layout ':'`). Калькулятор GNOME, Firefox и Electron её послушались.
+3. **Убрать кнопки почти везде можно одной настройкой** (`button-layout ':'`). Калькулятор GNOME, Firefox, Telegram,
+   Claude Desktop и Electron её послушались, IDEA нужна своя настройка. Кадры «было — стало»: `hide-buttons.jpg`.
 4. **Свой заголовок с кнопками** без правки кода дают Hyprland (плагин), Umbriel, KWin, labwc и Wayfire. У COSMIC он есть,
    но почти не настраивается. У mango одна кнопка, у sway ни одной, у niri нет заголовка. В river и Pinnacle его рисует код раскладки.
 5. **Рисовать заголовки оболочкой поверх чужих окон не стоит**: они будут отставать от окна.
@@ -45,13 +46,13 @@
 | Firefox 162 | сама, полоса вкладок 44 px | да, после настройки | `browser.tabs.inTitlebar = 0`: кнопки пропадут, вкладки останутся. Или спрятать `.titlebar-buttonbox-container` в `userChrome.css` | запуск, [код](https://github.com/mozilla-firefox/firefox/blob/main/widget/gtk/nsWindow.cpp) |
 | LibreWolf | то же, основа общая | то же | то же | не запускал |
 | Ghostty 1.4 | тайлинговый (`auto`) | да | сейчас `window-decoration = false`, заголовка нет. Для общего заголовка поставить `server` | запуск, [код](https://github.com/ghostty-org/ghostty/blob/main/src/config/Config.zig) |
-| IDEA 2026.3 | сама, кнопки в верхней панели | частично | кнопки: реестр `ide.linux.window.buttons.config`. Вернуть системный заголовок: снять «Merge main menu with window title» | код, [реестр](https://github.com/JetBrains/intellij-community/blob/master/platform/util/resources/misc/registry.properties) |
+| IDEA 2026.3.2 | сама, кнопки в верхней панели | частично | `-Dide.linux.window.buttons.config=:` в её `vmoptions` или тот же ключ в реестре. Общую настройку читает только в GNOME и KDE ([код](https://github.com/JetBrains/intellij-community/blob/master/platform/platform-impl/src/com/intellij/openapi/wm/impl/X11UiUtil.java)). Вернуть системный заголовок: снять «Merge main menu with window title» | запуск: кнопки пропали |
 | Окна на Java JetBrains | JBR 25 — тайлинговый, JBR 21 — сама | 25 да, 21 нет | `-Dsun.awt.wl.WindowDecorationStyle=server`, `gtk` или `builtin` | запуск обеих, пустое окно |
-| Telegram 7.5.2 | сама, 24 px | нет | «Use Qt window frame» в настройках отдаёт рамку Qt. Кнопки берёт из `button-layout` | вид — запуск, настройки — [код](https://github.com/desktop-app/lib_ui/blob/master/ui/platform/linux/ui_window_title_linux.cpp) |
+| Telegram 7.5.2 | сама, 24 px | нет | `button-layout ':'` убирает и кнопки, и всю полосу; настройку берёт через портал. «Use Qt window frame» отдаёт рамку Qt | запуск, [код](https://github.com/desktop-app/lib_ui/blob/master/ui/platform/linux/ui_window_title_linux.cpp) |
 | Bitwarden 2026.11 | тайлинговый | да | ничего не нужно | [код](https://github.com/bitwarden/clients/blob/main/apps/desktop/src/main/window.main.ts); запускал пустой Electron 45.8 с тем же окном |
-| Hermes Desktop | сама, 34 px | нет | кнопки: `button-layout`. Цвет берёт из своей темы | код; запускал пустой Electron с `titleBarStyle: hidden` |
-| Claude Desktop | сама (нашёл для второго окна) | нет | кнопки должны слушаться `button-layout` | прочитан пакет 19.39161.7, главное окно не проверил |
-| yamusic-rs 1.2.1 | сама, рамки нет (`no-frame`) | нет | только правкой `ui/app.slint`, программа открытая | [код](https://github.com/SpolzerMod/yamusic-rs) |
+| Hermes Desktop | сама, 34 px | нет | кнопки: `button-layout`. Цвет берёт из своей темы | код; запуск окна с теми же настройками на Electron 44.10.2: кнопки пропали |
+| Claude Desktop 19.56994 | сама | нет | кнопки: `button-layout` | запуск: кнопки пропали |
+| yamusic-rs | сама (`no-frame`) | да, с 1.2.2 | настройка «Системная рамка» ([d12d1c7](https://github.com/SpolzerMod/yamusic-rs/commit/d12d1c7)). У нас стоит 1.2.1 с патчем, нужно обновить | код |
 | GTK4 без своей шапки | тайлинговый | да | ничего не нужно | запуск |
 | libadwaita | сама, 47 px | **нет** | `button-layout ':'` убирает кнопки, `~/.config/gtk-4.0/gtk.css` красит | запуск |
 | Qt | тайлинговый | да | ничего не нужно | запуск (FeatherPad) |
@@ -69,8 +70,8 @@
 **Изменить нельзя ни в одном тайлинговом**
 
 - Убрать шапку libadwaita или сделать её тонкой.
-- Привести к одной высоте и шрифту вкладки Firefox, панель IDEA, шапки Telegram, Hermes и Claude.
-- Поставить свой общий заголовок над libadwaita и Telegram, не получив два.
+- Привести к одной высоте и шрифту вкладки Firefox, панель IDEA, шапки Hermes и Claude.
+- Поставить свой общий заголовок над libadwaita, не получив две полосы.
 
 ## 3. Что умеет каждый
 
@@ -186,8 +187,9 @@
 
 ## Не проверено
 
-- Настоящие IDEA, Bitwarden, Hermes, Claude, LibreWolf и yamusic-rs не запускал, только код и пустые окна на тех же движках.
-- Переключатель рамки в Telegram и настройку кнопок IDEA.
+- Bitwarden, Hermes, LibreWolf и yamusic-rs не запускал: код и окно на том же Electron 44.10.2, что у Hermes.
+- Telegram и Claude запускались без сети, до входа в учётную запись. Диалоги и вторые окна программ не смотрел.
+- Исчезают ли кнопки на ходу, без перезапуска программы.
 - Hyprland main с заголовками на Lua, Wayfire, Pinnacle, SwayFX: только код и документация.
 - hyprbars вместе с libadwaita. Скорее всего, будет два заголовка.
 - Смену темы на ходу у всех, кроме Umbriel.
